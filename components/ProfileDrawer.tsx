@@ -1,0 +1,134 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { blank, date, dateTime, dur, fmt, nf, pretty } from "@/lib/format";
+import { SEGMENTS } from "@/lib/segments";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const WORKER_GROUPS: [string, string[]][] = [
+  ["Basic information", ["age_band", "gender", "home_village_district", "living_while_working", "work_mode", "skills", "years_paid_work"]],
+  ["Last paid work", ["last_paid_when", "sector", "task_and_place", "how_found", "hired_by", "pay_basis", "amount_agreed_inr", "piece_quantity_unit", "hours_worked", "amount_received_inr", "paid_when", "contractor_cut_inr", "other_deductions_inr", "total_deductions_inr", "travel_mode", "travel_time_min", "fare_roundtrip_inr"]],
+  ["Factory work", ["factory_role", "factory_employed_through", "factory_monthly_take_home_inr", "factory_agency_commission_inr", "factory_pf_esi", "factory_shift", "factory_hours_per_shift", "factory_working_days_month", "factory_overtime_per_hour_inr", "factory_months_in_job"]],
+  ["Availability & preferences", ["days_worked_last_7", "days_looked_no_work_last_7", "employers_last_30d", "work_kinds_last_30d", "highest_known_day_rate_inr", "highest_rate_work_and_place", "barriers_to_better_work", "would_switch_for_100_more", "lowest_day_rate_accepted_inr", "max_travel_min_each_way", "willing_to_relocate", "advance_or_loan_taken"]],
+];
+const CONTRACTOR_KEYS = ["company_or_agency_name", "organization_name", "sectors_active", "total_workers_managed", "total_workers", "base_location", "primary_location", "work_types"];
+
+function Section({ title, fields, hideEmpty }: { title: string; fields: [string, unknown][]; hideEmpty?: boolean }) {
+  const cells = fields.filter(([, v]) => !blank(v));
+  if (hideEmpty && !cells.length) return null;
+  return (
+    <section><h3 className="font-bold text-sm mb-3">{title}</h3>
+      <div className="detail-row">
+        {cells.length ? cells.map(([k, v]) => (
+          <div key={k} className="detail-cell"><div className="label">{pretty(k)}</div><div className="text-sm font-semibold text-stone-800 mt-1 break-words">{fmt(v)}</div></div>
+        )) : <p className="text-sm muted col-span-full">Nothing recorded yet.</p>}
+      </div>
+    </section>
+  );
+}
+
+function transcriptText(l: any) {
+  const t = l.transcript;
+  if (Array.isArray(t) && t.length) return t.map((m: any) => `${m.role === "agent" ? "Agent" : "Caller"}: ${m.en_text || m.text || m.indic_text || ""}`).join("\n");
+  const v = l.transcript_snippet;
+  if (blank(v)) return "No transcript saved for this call";
+  if (typeof v === "string") { try { const x = JSON.parse(v); return x.transcript || JSON.stringify(x); } catch { return v; } }
+  return v.transcript || JSON.stringify(v);
+}
+
+function CallCard({ l }: { l: any }) {
+  const c = l.connectivity_status || (["busy", "failed", "no_answer"].includes(l.call_status) ? l.call_status : "connected");
+  const chip = c === "connected" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700";
+  const ender = l.end_reason === "USER_ENDS" ? "Caller hung up" : l.end_reason === "AGENT_ENDS" ? "Agent ended" : l.end_reason;
+  const bits = [l.direction, l.language_used && "Language: " + l.language_used, l.experiment_id && "Experiment: " + l.experiment_id, l.app_version && "Agent v" + l.app_version, l.num_messages != null && l.num_messages + " messages", l.data_quality && "Quality: " + l.data_quality].filter(Boolean);
+  return (
+    <article className="border border-stone-200 rounded-lg p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className={`chip ${chip}`}>{pretty(c)}</span>
+          {l.call_status && l.call_status !== c && <span className="chip bg-stone-100 text-stone-600">{pretty(l.call_status)}</span>}
+          {l.duration_sec != null && <span className="text-xs font-semibold">{dur(l.duration_sec)}</span>}
+          {ender && <span className="text-[11px] muted">· {ender}</span>}
+        </div>
+        <div className="text-[11px] muted">{dateTime(l.attempted_at || l.created_at)}</div>
+      </div>
+      <div className="text-[11px] text-stone-500 mt-2">{bits.join(" · ")}</div>
+      {l.call_summary && <p className="text-sm text-stone-800 mt-3">{l.call_summary}</p>}
+      {c === "connected" && <details className="mt-3"><summary className="text-xs font-semibold text-teal-700 cursor-pointer">Transcript</summary><p className="text-sm text-stone-700 mt-2 whitespace-pre-wrap break-words">{transcriptText(l)}</p></details>}
+      {l.interviewer_notes && <p className="text-xs text-stone-500 mt-3">Notes: {l.interviewer_notes}</p>}
+    </article>
+  );
+}
+
+// Unmounted entirely when closed; keyed by id so each profile starts from a clean state.
+export default function ProfileDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
+  return id ? <DrawerBody key={id} id={id} onClose={onClose} /> : null;
+}
+
+function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
+  const [state, setState] = useState<{ profile?: any; calls: any[]; total: number; hasNext: boolean; page: number; error?: string; loading: boolean }>({ calls: [], total: 0, hasNext: false, page: 1, loading: true });
+  const [moreBusy, setMoreBusy] = useState(false);
+
+  useEffect(() => {
+    api({ action: "detail", profile_id: id, call_pagination: { page: 1, limit: 10 } })
+      .then((j) => setState({ profile: j.profile, calls: j.call_logs || [], total: j.call_pagination.total_records, hasNext: j.call_pagination.has_next_page, page: 1, loading: false }))
+      .catch((e) => setState({ calls: [], total: 0, hasNext: false, page: 1, loading: false, error: e.message }));
+  }, [id]);
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, [onClose]);
+
+  const more = async () => {
+    setMoreBusy(true);
+    try {
+      const page = state.page + 1;
+      const m = await api({ action: "detail", profile_id: id, call_pagination: { page, limit: 10 } });
+      setState((s) => ({ ...s, calls: [...s.calls, ...(m.call_logs || [])], hasNext: m.call_pagination.has_next_page, page }));
+    } catch (e: any) { setState((s) => ({ ...s, error: e.message })); }
+    setMoreBusy(false);
+  };
+
+  const p = state.profile, cs = p?.call_summary || {}, seg = SEGMENTS[cs.segment] || SEGMENTS.not_called;
+  const meta = p?.attributes_meta || {};
+  const known = Object.entries(p?.attributes || {});
+
+  return (
+    <>
+      <div className="fixed inset-0 bg-stone-950/30 z-30" onClick={onClose} />
+      <aside className={`fixed z-40 top-0 right-0 h-full w-full max-w-3xl bg-white shadow-2xl overflow-y-auto drawer-in`}>
+        <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-stone-200 p-5 flex justify-between items-start z-10">
+          <div><p className="label">Profile</p><h2 className="text-xl font-semibold mt-1">{p ? p.name || "Name not provided" : "Profile"}</h2>
+            <p className="text-xs muted mt-1">{p ? `${p.phone_number || "No phone"} · ${p.role} · Added ${date(p.created_at)}` : ""}</p></div>
+          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">Close</button>
+        </div>
+        <div className="p-5 space-y-6">
+          {state.loading && <p className="text-sm muted">Loading profile and call history…</p>}
+          {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
+          {p && (<>
+            <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="detail-cell"><div className="label">Call outcome</div><div className="mt-2"><span className={`chip ${seg.cls}`}>{seg.label}</span></div></div>
+              <div className="detail-cell"><div className="label">Calls</div><div className="text-sm font-semibold mt-1">{nf(cs.connected)} connected / {nf(cs.calls)}</div></div>
+              <div className="detail-cell"><div className="label">Best call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
+              <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>
+            </section>
+            {p.last_call_summary && <section className="rounded-lg bg-teal-50 border border-teal-100 p-4"><div className="label text-teal-700">Latest call summary</div><p className="text-sm text-teal-950 mt-2 leading-relaxed">{p.last_call_summary}</p></section>}
+            {known.length > 0 && <section><h3 className="font-bold text-sm mb-3">What we know</h3><div className="detail-row">{known.map(([k, v]) => (
+              <div key={k} className="detail-cell"><div className="label">{pretty(k)}</div><div className="text-sm font-semibold text-stone-800 mt-1 break-words">{fmt(v)}</div>
+                <div className="text-[10px] text-stone-400 mt-1">{meta[k] ? `${meta[k].experiment || "import"} · ${date(meta[k].at)}` : "from import"}</div></div>))}</div></section>}
+            {p.specific_details && (p.role === "contractor"
+              ? <Section title="Contractor information (older survey)" fields={CONTRACTOR_KEYS.map((k) => [k, p.specific_details[k]])} />
+              : WORKER_GROUPS.map(([t, keys]) => <Section key={t} title={t + " (older survey)"} fields={keys.map((k) => [k, p.specific_details[k]])} hideEmpty />))}
+            <section>
+              <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-sm">Call history</h3><span className="text-xs muted">{nf(state.total)} calls</span></div>
+              <div className="space-y-3">{state.calls.length ? state.calls.map((l) => <CallCard key={l.id} l={l} />) : <p className="text-sm muted">No calls linked to this profile.</p>}</div>
+              {state.hasNext && <button className="btn btn-ghost mt-3 w-full" disabled={moreBusy} onClick={more}>Show more calls</button>}
+            </section>
+          </>)}
+        </div>
+      </aside>
+    </>
+  );
+}

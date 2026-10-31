@@ -1,69 +1,176 @@
-import Image from "next/image";
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { ChartConfiguration } from "chart.js";
+import { api } from "@/lib/api";
+import { dur, nf, pct, pretty } from "@/lib/format";
+import { PALETTE, SEGMENTS } from "@/lib/segments";
+import ChartCanvas from "@/components/ChartCanvas";
+import Stats from "@/components/Stats";
+import PromptModal from "@/components/PromptModal";
 
-export default function Home() {
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const BarRow = ({ label, n, max }: { label: string; n: number; max: number }) => (
+  <div><div className="flex justify-between"><span>{label}</span><span className="muted">{nf(n)}</span></div><div className="bar mt-1"><i style={{ width: `${pct(n, max)}%` }} /></div></div>
+);
+const HRow = ({ l, a, b }: { l: string; a: number; b: number }) => (
+  <div><div className="flex justify-between"><span>{l}</span><span className="muted">{nf(a)} of {nf(b)}</span></div><div className="bar mt-1"><i style={{ width: `${pct(a, b)}%` }} /></div></div>
+);
+const ER: Record<string, string> = { USER_ENDS: "Caller hung up", AGENT_ENDS: "Agent ended", HOLD: "On hold", unknown: "Not recorded" };
+
+export default function InsightsPage() {
+  const router = useRouter();
+  const [exp, setExp] = useState("all");
+  const [experiments, setExperiments] = useState<any[]>([]);
+  const [I, setI] = useState<any>(null);
+  const [error, setError] = useState("");
+  const [promptId, setPromptId] = useState<string | null>(null);
+  const closePrompt = useCallback(() => setPromptId(null), []);
+
+  useEffect(() => { api({ action: "experiments" }).then((j) => setExperiments(j.experiments || [])).catch(() => {}); }, []);
+  useEffect(() => {
+    api({ action: "insights", experiment: exp }).then((j) => setI(j.insights)).catch((e) => setError(e.message));
+  }, [exp]);
+
+  const charts = useMemo(() => {
+    if (!I) return null;
+    const hours = I.by_hour.filter((h: any) => h.attempts >= 20);
+    const hour: ChartConfiguration = { type: "bar", data: { labels: hours.map((h: any) => String(h.hour).padStart(2, "0") + ":00"), datasets: [
+      { type: "line", label: "Connect rate %", data: hours.map((h: any) => pct(h.connected, h.attempts)), borderColor: "#0f766e", backgroundColor: "#0f766e", yAxisID: "y1", tension: 0.25, pointRadius: 3 },
+      { type: "bar", label: "Attempts", data: hours.map((h: any) => h.attempts), backgroundColor: "#d6d3d1", yAxisID: "y" }] as any },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, title: { display: true, text: "attempts" } }, y1: { position: "right", min: 0, max: 100, grid: { drawOnChartArea: false }, title: { display: true, text: "% connected" } } } } };
+
+    const labels = I.duration_buckets.map((b: any) => b.label), ords = I.duration_buckets.map((b: any) => b.ord);
+    const byExp: Record<string, Record<number, number>> = {};
+    I.duration_by_experiment.forEach((r: any) => { (byExp[r.experiment_id] ||= {})[r.ord] = r.n; });
+    const names = Object.keys(byExp).filter((n) => Object.values(byExp[n]).reduce((a, b) => a + b, 0) >= 20);
+    const durC: ChartConfiguration = { type: "bar", data: { labels, datasets: names.map((n, i) => {
+      const tot = Object.values(byExp[n]).reduce((a, b) => a + b, 0);
+      return { label: n, data: ords.map((o: number) => pct(byExp[n][o] || 0, tot)), backgroundColor: PALETTE[i % PALETTE.length], _n: ords.map((o: number) => byExp[n][o] || 0) } as any; }) },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c: any) => `${c.dataset.label}: ${c.parsed.y}% (${c.dataset._n[c.dataIndex]} calls)` } } }, scales: { y: { beginAtZero: true, title: { display: true, text: "% of that experiment’s calls" } } } } };
+
+    const day: ChartConfiguration = { type: "bar", data: { labels: I.by_day.map((d: any) => new Date(d.day).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })), datasets: [
+      { label: "Attempts", data: I.by_day.map((d: any) => d.attempts), backgroundColor: "#d6d3d1" },
+      { label: "Connected", data: I.by_day.map((d: any) => d.connected), backgroundColor: "#0f766e" },
+      { label: "3 min +", data: I.by_day.map((d: any) => d.over_180s), backgroundColor: "#14b8a6" }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true } } } };
+
+    const end: ChartConfiguration = { type: "doughnut", data: { labels: I.end_reasons.map((e: any) => ER[e.reason] || e.reason), datasets: [{ data: I.end_reasons.map((e: any) => e.n), backgroundColor: PALETTE }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: "right" } } } };
+    return { hour, dur: durC, day, end };
+  }, [I]);
+
+  if (error) return <div className="panel p-8 text-center text-sm text-rose-600">{error}</div>;
+
+  const header = (
+    <section className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">How the calls are going</h1>
+        <p className="text-sm muted mt-1">Attempts exclude duplicate rows. Times are India time. “Hung up” means a connected call under 10 seconds.</p>
+      </div>
+      <label className="text-xs muted">Experiment{" "}
+        <select className="field text-sm ml-1" value={exp} onChange={(e) => { setI(null); setError(""); setExp(e.target.value); }}>
+          <option value="all">All experiments</option>
+          {experiments.map((e) => <option key={e.id} value={e.id}>{e.id} — {e.name}</option>)}
+        </select>
+      </label>
+    </section>
+  );
+  if (!I || !charts) return <div className="space-y-6">{header}<div className="panel p-8 text-center text-sm muted">Loading insights…</div></div>;
+
+  const t = I.totals, p = I.profiles, connRate = pct(t.connected, t.attempts);
+  const maxAtt = Math.max(1, ...I.by_experiment.map((e: any) => e.attempts));
+
+  const bullets: string[] = [];
+  bullets.push(`${connRate}% of ${nf(t.attempts)} attempts connected. ${nf(t.busy + t.failed + t.no_answer)} did not (${nf(t.busy)} busy, ${nf(t.failed)} failed, ${nf(t.no_answer)} no answer).`);
+  if (t.with_duration) bullets.push(`Of ${nf(t.with_duration)} timed connected calls, ${pct(t.under_30s, t.with_duration)}% ended within 30 seconds and ${pct(t.over_180s, t.with_duration)}% reached 3 minutes.`);
+  const hrs = I.by_hour.filter((h: any) => h.attempts >= 100);
+  if (hrs.length >= 2) {
+    const s = [...hrs].sort((a: any, b: any) => pct(b.connected, b.attempts) - pct(a.connected, a.attempts)), b = s[0], w = s[s.length - 1];
+    bullets.push(`Best hour to reach people: ${String(b.hour).padStart(2, "0")}:00 (${pct(b.connected, b.attempts)}% connected). Weakest: ${String(w.hour).padStart(2, "0")}:00 (${pct(w.connected, w.attempts)}%). Only hours with 100+ attempts are compared.`);
+  }
+  const ex = I.by_experiment.filter((e: any) => e.with_duration >= 50 && e.experiment_id !== "(untagged)");
+  if (ex.length >= 2) {
+    const s = [...ex].sort((a: any, b: any) => pct(b.over_180s, b.with_duration) - pct(a.over_180s, a.with_duration)), b = s[0], w = s[s.length - 1];
+    bullets.push(`Longest conversations: ${b.experiment_id} (${pct(b.over_180s, b.with_duration)}% reached 3 min, ${pct(b.under_30s, b.with_duration)}% under 30s). Shortest: ${w.experiment_id} (${pct(w.over_180s, w.with_duration)}% reached 3 min, ${pct(w.under_30s, w.with_duration)}% under 30s). Groups differ in audience, so treat this as a lead, not proof.`);
+  }
+  const seg: Record<string, number> = {}; I.segments.forEach((s: any) => (seg[s.segment] = (seg[s.segment] || 0) + s.n));
+  if (seg.never_connected) bullets.push(`${nf(seg.never_connected)} people were dialed but never picked up, and ${nf(seg.hung_up || 0)} hung up within 30 seconds. These are the first groups to call back.`);
+
+  const tot: Record<string, { w: number; c: number; u: number }> = {};
+  I.segments.forEach((s: any) => { const o = (tot[s.segment] ||= { w: 0, c: 0, u: 0 }); o[s.role === "worker" ? "w" : s.role === "contractor" ? "c" : "u"] += s.n; });
+  const order = ["never_connected", "hung_up", "short_call", "completed", "not_called", "connected_no_duration"];
+
+  const langMap: Record<string, number> = {}; I.languages.forEach((l: any) => { const k = String(l.language).toLowerCase(); langMap[k] = (langMap[k] || 0) + l.n; });
+  const langs = Object.entries(langMap).sort((a, b) => b[1] - a[1]), maxL = Math.max(1, ...langs.map((l) => l[1]));
+  const maxO = Math.max(1, ...I.outcomes.map((o: any) => o.n));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="space-y-6">
+      {header}
+      <Stats items={[
+        { label: "Profiles", value: nf(p.total), sub: `${nf(p.workers)} workers · ${nf(p.contractors)} contractors` },
+        { label: "Call attempts", value: nf(t.attempts), sub: `${nf(t.busy)} busy · ${nf(t.failed)} failed · ${nf(t.no_answer)} no answer` },
+        { label: "Connected", value: connRate + "%", sub: `${nf(t.connected)} calls picked up` },
+        { label: "Hung up <10s", value: pct(t.under_10s, t.with_duration) + "%", sub: `${nf(t.under_10s)} of ${nf(t.with_duration)} timed calls` },
+        { label: "Talked 3 min +", value: pct(t.over_180s, t.with_duration) + "%", sub: `${nf(t.over_180s)} full conversations` },
+        { label: "Talk time", value: nf(t.talk_minutes) + " min", sub: `avg ${dur(t.avg_duration)} · median ${dur(t.median_duration)}` },
+      ]} />
+
+      <section className="panel p-5"><h2 className="font-bold text-sm mb-3">What stands out</h2><ul className="space-y-2 text-sm text-stone-700 list-disc pl-5">{bullets.map((b, i) => <li key={i}>{b}</li>)}</ul></section>
+
+      <section className="panel overflow-hidden">
+        <div className="p-4 sm:px-5 border-b border-stone-100"><h2 className="font-bold text-sm">Experiments side by side</h2><p className="text-xs muted mt-1">Each row is one agent version. Percentages are of connected calls unless noted.</p></div>
+        <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[900px]">
+          <thead><tr>
+            <th className="">Experiment</th><th className="num">Attempts</th><th className="num">Connected</th><th className="num">Hung up &lt;10s</th><th className="num">Under 30s</th><th className="num">3 min +</th><th className="num">Avg / median</th><th className="num">Caller ended</th><th className="">Prompt</th></tr></thead>
+          <tbody>
+            {I.by_experiment.map((e: any) => {
+              const sub = e.app_version ? `agent v${e.app_version}${e.target_role ? " · " + e.target_role : ""}` : "not part of a tracked campaign";
+              return (
+                <tr key={e.experiment_id}>
+                  <td className=""><div className="font-semibold">{e.name || e.experiment_id}</div><div className="text-[11px] muted">{e.experiment_id} · {sub}</div></td>
+                  <td className="num"><div>{nf(e.attempts)}</div><div className="bar mt-1"><i style={{ width: `${pct(e.attempts, maxAtt)}%` }} /></div></td>
+                  <td className="num"><div className="font-semibold">{pct(e.connected, e.attempts)}%</div><div className="text-[11px] muted">{nf(e.connected)}</div></td>
+                  <td className="num"><div className="font-semibold">{pct(e.under_10s, e.with_duration)}%</div><div className="text-[11px] muted">{nf(e.under_10s)}</div></td>
+                  <td className="num"><div className="font-semibold">{pct(e.under_30s, e.with_duration)}%</div><div className="text-[11px] muted">{nf(e.under_30s)}</div></td>
+                  <td className="num"><div className="font-semibold">{pct(e.over_180s, e.with_duration)}%</div><div className="text-[11px] muted">{nf(e.over_180s)}</div></td>
+                  <td className="num">{dur(e.avg_duration)} / {dur(e.median_duration)}</td>
+                  <td className="num"><div className="font-semibold">{pct(e.user_ends, e.user_ends + e.agent_ends)}%</div><div className="text-[11px] muted">{nf(e.user_ends)} of {nf(e.user_ends + e.agent_ends)}</div></td>
+                  <td className="">{e.prompt_chars ? <button className="text-teal-700 text-xs font-semibold" onClick={() => setPromptId(e.experiment_id)}>{nf(e.prompt_chars)} chars · view</button> : <span className="text-xs muted">not saved</span>}</td>
+                </tr>);
+            })}
+          </tbody></table></div>
+      </section>
+
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="panel p-5"><h3 className="font-bold text-sm">When people pick up</h3><p className="text-xs muted mb-3">Attempts (bars) and connect rate (line) by hour of day</p><ChartCanvas config={charts.hour} /></div>
+        <div className="panel p-5"><h3 className="font-bold text-sm">How long calls last</h3><p className="text-xs muted mb-3">Share of each experiment’s connected calls by length</p><ChartCanvas config={charts.dur} /></div>
+        <div className="panel p-5"><h3 className="font-bold text-sm">Calls per day</h3><p className="text-xs muted mb-3">Attempts and connected calls</p><ChartCanvas config={charts.day} /></div>
+        <div className="panel p-5"><h3 className="font-bold text-sm">Who ends the call</h3><p className="text-xs muted mb-3">Connected calls by end reason</p><ChartCanvas config={charts.end} /></div>
+      </section>
+
+      <section>
+        <div className="mb-3"><h2 className="font-bold text-sm">People to follow up</h2><p className="text-xs muted mt-1">Everyone is placed by their best call so far. Click a group to see the people.</p></div>
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+          {order.filter((k) => tot[k]).map((k) => { const d = tot[k], n = d.w + d.c + d.u, s = SEGMENTS[k];
+            return (
+              <div key={k} className="panel p-4 seg-card" onClick={() => router.push(`/people?segment=${k}&experiment=${encodeURIComponent(exp)}`)}>
+                <span className={`chip ${s.cls}`}>{s.label}</span><div className="text-2xl font-semibold mt-3">{nf(n)}</div>
+                <div className="text-[11px] muted mt-1">{s.hint}</div><div className="text-[11px] text-stone-400 mt-1">{nf(d.w)} workers · {nf(d.c)} contractors</div>
+              </div>); })}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </section>
+
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="panel p-5"><h3 className="font-bold text-sm mb-3">Languages on connected calls</h3><div className="space-y-2 text-sm">{langs.length ? langs.map(([l, n]) => <BarRow key={l} label={pretty(l)} n={n} max={maxL} />) : <p className="muted">No data</p>}</div></div>
+        <div className="panel p-5"><h3 className="font-bold text-sm mb-3">Call outcomes recorded</h3><div className="space-y-2 text-sm">{I.outcomes.length ? I.outcomes.map((o: any) => <BarRow key={o.outcome} label={pretty(o.outcome)} n={o.n} max={maxO} />) : <p className="muted">No outcomes recorded yet</p>}</div></div>
+        <div className="panel p-5"><h3 className="font-bold text-sm mb-3">Profile data health</h3><div className="space-y-3 text-sm">
+          <HRow l="Have a name" a={p.with_name} b={p.total} /><HRow l="Have call-learned details" a={p.with_attributes} b={p.total} /><HRow l="Have imported details" a={p.with_imported_details} b={p.total} />
+          {I.attribute_coverage.length > 0 && <div className="text-[11px] muted">Most filled profile fields: {I.attribute_coverage.slice(0, 6).map((a: any) => `${a.key} (${nf(a.n)})`).join(", ")}</div>}
+          <div className="text-[11px] muted">CSV imports: {nf(I.imports.rows)} rows ({nf(I.imports.created)} new, {nf(I.imports.existing)} existing, {nf(I.imports.invalid)} invalid)</div></div></div>
+      </section>
+      <PromptModal id={promptId} onClose={closePrompt} />
     </div>
   );
 }
