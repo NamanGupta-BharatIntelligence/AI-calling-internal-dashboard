@@ -1,5 +1,5 @@
 // Server-side proxy: keeps the edge function URL out of the browser bundle.
-const ALLOWED = new Set(["list", "detail", "insights", "experiments", "prompt", "versions"]);
+const ALLOWED = new Set(["list", "detail", "insights", "experiments", "prompt", "versions", "outcomes"]);
 
 export async function POST(req: Request) {
   const url = process.env.DASHBOARD_API_URL;

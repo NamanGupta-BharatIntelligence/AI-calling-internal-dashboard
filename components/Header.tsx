@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 const TABS = [
   { href: "/", label: "Insights" },
@@ -10,6 +11,13 @@ const TABS = [
 
 export default function Header() {
   const path = usePathname();
+  const router = useRouter();
+  const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    const on = () => setPreview(true);
+    window.addEventListener("preview-data", on);
+    return () => window.removeEventListener("preview-data", on);
+  }, []);
   return (
     <aside className="lg:fixed lg:inset-y-0 lg:left-0 lg:w-56 border-b lg:border-b-0 lg:border-r border-[var(--line)] bg-[var(--surface)] z-20">
       <div className="flex lg:flex-col gap-2 lg:gap-6 items-center lg:items-stretch px-4 lg:px-4 py-3 lg:py-5">
@@ -22,6 +30,8 @@ export default function Header() {
             <Link key={t.href} href={t.href} className={"nav-link" + (path === t.href ? " on" : "")}>{t.label}</Link>
           ))}
         </nav>
+        <button className="hidden lg:block mx-2 text-left text-xs muted hover:text-[var(--ink)]" onClick={async () => { await fetch("/api/logout", { method: "POST" }); router.replace("/login"); router.refresh(); }}>Sign out</button>
+        {preview && <div className="hidden lg:block mx-2 rounded-md bg-amber-100 text-amber-900 text-[11px] font-medium px-2 py-1.5 leading-snug">Preview data (mock API), not your database</div>}
       </div>
     </aside>
   );

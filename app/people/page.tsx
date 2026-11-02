@@ -73,7 +73,7 @@ function People() {
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           <label className="md:col-span-3"><span className="label block mb-1">Search</span><input className="field w-full text-sm" placeholder="Name or phone number" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} onKeyDown={(e) => e.key === "Enter" && apply()} /></label>
           <label className="md:col-span-2"><span className="label block mb-1">Type</span><select className="field w-full text-sm" value={f.role} onChange={pick("role")}><option value="all">All</option><option value="worker">Workers</option><option value="contractor">Contractors</option></select></label>
-          <label className="md:col-span-2"><span className="label block mb-1">Call outcome</span><select className="field w-full text-sm" value={f.segment} onChange={pick("segment")}><option value="all">Any</option>{Object.entries(SEGMENTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select></label>
+          <label className="md:col-span-2"><span className="label block mb-1">Best call so far</span><select className="field w-full text-sm" value={f.segment} onChange={pick("segment")}><option value="all">Any</option>{Object.entries(SEGMENTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select></label>
           <label className="md:col-span-2"><span className="label block mb-1">Experiment</span><select className="field w-full text-sm" value={f.experiment} onChange={pick("experiment")}><option value="all">Any</option>{expOpts}</select></label>
           <label className="md:col-span-1"><span className="label block mb-1">From</span><input type="date" className="field w-full text-sm" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
           <label className="md:col-span-1"><span className="label block mb-1">To</span><input type="date" className="field w-full text-sm" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
@@ -87,7 +87,7 @@ function People() {
           <div className="flex gap-2"><button className="btn btn-ghost" disabled={exporting} onClick={exportCsv}>{exporting ? "Exporting…" : "⇩ Export CSV"}</button><button className="btn btn-ghost" onClick={() => setTick((t) => t + 1)}>↻ Refresh</button></div>
         </div>
         <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[860px]">
-          <thead><tr><th className="">Person</th><th className="">Phone</th><th className="">Type</th><th className="">Call outcome</th><th className="num">Calls</th><th className="num">Best call</th><th className="">Last activity</th><th className="" /></tr></thead>
+          <thead><tr><th className="">Person</th><th className="">Phone</th><th className="">Type</th><th className="">Best call so far</th><th className="num">Calls</th><th className="num">Best call</th><th className="">Last activity</th><th className="" /></tr></thead>
           <tbody>
             {!loading && rows.map((p) => { const s = SEGMENTS[p.segment] || SEGMENTS.not_called;
               return (

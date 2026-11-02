@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Deno edge functions, SQL drafts and Python scripts: not part of the Next.js app.
+    "supabase/**",
+    "scripts/**",
+    "deferred/**",
   ]),
 ]);
 

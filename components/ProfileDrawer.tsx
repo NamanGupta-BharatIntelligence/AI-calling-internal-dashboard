@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { blank, date, dateTime, dur, fmt, nf, pretty } from "@/lib/format";
 import { SEGMENTS } from "@/lib/segments";
+import { BUCKET } from "@/lib/outcomes";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const WORKER_GROUPS: [string, string[]][] = [
@@ -36,16 +37,50 @@ function transcriptText(l: any) {
   return v.transcript || JSON.stringify(v);
 }
 
+// Loads nothing until the person presses play. Then the whole file is downloaded first and played from memory,
+// so playback never stalls and seeking works. The browser's HTTP cache (Cache-Control: private) makes replays instant.
+function Recording({ id }: { id: string }) {
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [src, setSrc] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
+
+  async function load() {
+    setState("loading"); setErr("");
+    try {
+      const r = await fetch(`/api/recording?call=${encodeURIComponent(id)}`);
+      if (!r.ok) {
+        const j = await r.json().catch(() => null);
+        throw new Error(j?.error || `Recording could not be loaded (${r.status})`);
+      }
+      setSrc(URL.createObjectURL(await r.blob()));
+      setState("ready");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Recording could not be loaded");
+      setState("error");
+    }
+  }
+
+  if (state === "idle") return <button className="text-xs font-semibold text-teal-700" onClick={load}>▶ Play recording</button>;
+  if (state === "loading") return <span className="text-xs muted">Loading recording…</span>;
+  if (state === "error") return <div><p className="text-xs text-rose-700">{err}</p><button className="text-xs font-semibold text-teal-700 mt-1" onClick={load}>Try again</button></div>;
+  return <audio controls autoPlay src={src} className="w-full h-9" />;
+}
+
 function CallCard({ l }: { l: any }) {
   const c = l.connectivity_status || (["busy", "failed", "no_answer"].includes(l.call_status) ? l.call_status : "connected");
   const chip = c === "connected" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700";
   const ender = l.end_reason === "USER_ENDS" ? "Caller hung up" : l.end_reason === "AGENT_ENDS" ? "Agent ended" : l.end_reason;
   const bits = [l.direction, l.language_used && "Language: " + l.language_used, l.experiment_id && "Experiment: " + l.experiment_id, l.app_version && "Agent v" + l.app_version, l.num_messages != null && l.num_messages + " messages", l.data_quality && "Quality: " + l.data_quality].filter(Boolean);
+  const oc = l.outcome, bucket = oc ? BUCKET[oc.bucket as keyof typeof BUCKET] : null;
   return (
     <article className="border border-stone-200 rounded-lg p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className={`chip ${chip}`}>{pretty(c)}</span>
+          {bucket && <span className={`chip ${bucket.cls}`} title={bucket.hint}>{bucket.label}</span>}
+          {oc?.is_successful === true && <span className="chip bg-emerald-50 text-emerald-800">Successful call</span>}
           {l.call_status && l.call_status !== c && <span className="chip bg-stone-100 text-stone-600">{pretty(l.call_status)}</span>}
           {l.duration_sec != null && <span className="text-xs font-semibold">{dur(l.duration_sec)}</span>}
           {ender && <span className="text-[11px] muted">· {ender}</span>}
@@ -53,7 +88,10 @@ function CallCard({ l }: { l: any }) {
         <div className="text-[11px] muted">{dateTime(l.attempted_at || l.created_at)}</div>
       </div>
       <div className="text-[11px] text-stone-500 mt-2">{bits.join(" · ")}</div>
+      {oc?.core_fields_total != null && <div className="text-[11px] text-stone-500 mt-1">Core details captured: {oc.core_fields_captured ?? "—"} of {oc.core_fields_total}{oc.captured_fields?.length ? ` (${oc.captured_fields.map((f: string) => pretty(f)).join(", ")})` : ""}</div>}
+
       {l.call_summary && <p className="text-sm text-stone-800 mt-3">{l.call_summary}</p>}
+      {c === "connected" && l.duration_sec > 0 && <div className="mt-3"><Recording id={l.id} /></div>}
       {c === "connected" && <details className="mt-3"><summary className="text-xs font-semibold text-teal-700 cursor-pointer">Transcript</summary><p className="text-sm text-stone-700 mt-2 whitespace-pre-wrap break-words">{transcriptText(l)}</p></details>}
       {l.interviewer_notes && <p className="text-xs text-stone-500 mt-3">Notes: {l.interviewer_notes}</p>}
     </article>
@@ -109,7 +147,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
           {p && (<>
             <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="detail-cell"><div className="label">Call outcome</div><div className="mt-2"><span className={`chip ${seg.cls}`}>{seg.label}</span></div></div>
+              <div className="detail-cell"><div className="label">Best call so far</div><div className="mt-2"><span className={`chip ${seg.cls}`}>{seg.label}</span></div></div>
               <div className="detail-cell"><div className="label">Calls</div><div className="text-sm font-semibold mt-1">{nf(cs.connected)} connected / {nf(cs.calls)}</div></div>
               <div className="detail-cell"><div className="label">Best call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
               <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>

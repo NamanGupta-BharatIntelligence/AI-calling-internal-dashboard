@@ -8,7 +8,8 @@ import { nf } from "@/lib/format";
 import ChartCanvas from "@/components/ChartCanvas";
 import Stats from "@/components/Stats";
 import PromptModal from "@/components/PromptModal";
-
+import { OutcomeTable } from "@/components/OutcomePanels";
+import { outcomesError, useOutcomes } from "@/lib/outcomes";
 
 type Row = {
   experiment_id: string; name: string | null; app_version: number | null; target_role: string | null; status: string | null;
@@ -26,12 +27,15 @@ export default function VersionsPage() {
   const [meta, setMeta] = useState<Record<string, { chars?: number; sha256?: string }>>({});
   const [promptId, setPromptId] = useState<string | null>(null);
   const closePrompt = useCallback(() => setPromptId(null), []);
+  const [names, setNames] = useState<Record<string, string | null>>({});
+  const outcomes = useOutcomes("all");
 
   useEffect(() => {
     api({ action: "experiments" }).then((j) => {
-      const m: Record<string, { chars?: number; sha256?: string }> = {};
-      (j.experiments || []).forEach((e: { id: string; prompt_snapshot_meta?: { chars?: number; sha256?: string } }) => { m[e.id] = e.prompt_snapshot_meta || {}; });
+      const m: Record<string, { chars?: number; sha256?: string }> = {}, an: Record<string, string | null> = {};
+      (j.experiments || []).forEach((e: { id: string; agent_name?: string | null; prompt_snapshot_meta?: { chars?: number; sha256?: string } }) => { m[e.id] = e.prompt_snapshot_meta || {}; an[e.id] = e.agent_name ?? null; });
       setMeta(m);
+      setNames(an);
     }).catch(() => {});
     api({ action: "versions" }).then((j) => setData(j.versions)).catch((e) => setError(e.message));
   }, []);
@@ -113,7 +117,7 @@ export default function VersionsPage() {
                 return (
                   <tr key={r.experiment_id} className={link ? "row-link" : ""} onClick={link ? () => router.push(`/people?experiment=${encodeURIComponent(r.experiment_id)}`) : undefined}>
                     <td>
-                      <div className="font-medium">{r.name || r.experiment_id}</div>
+                      <div className={names[r.experiment_id] ? "font-medium mono" : "font-medium"}>{names[r.experiment_id] || r.name || r.experiment_id}</div>
                       <div className="text-[11.5px] muted mono mt-0.5">{r.experiment_id}{r.app_version ? ` · agent v${r.app_version}` : ""}{r.status ? ` · ${r.status}` : ""}</div>
                     </td>
                     <td className="num"><div className="font-medium">{nf(r.profiles)}</div><div className="bar mt-1.5 ml-auto w-20"><i style={{ width: `${(r.profiles / maxP) * 100}%` }} /></div></td>
@@ -147,6 +151,11 @@ export default function VersionsPage() {
             </tfoot>
           </table>
         </div>
+      </section>
+
+      <section className="panel overflow-hidden">
+        <div className="px-5 py-4 border-b border-[var(--line)]"><h2 className="font-semibold">Call outcomes by version</h2><p className="text-xs muted mt-0.5">Share of all call attempts per version: hung up, early drop-off, partial, full, and successful calls.</p></div>
+        {outcomes.error ? <p className="p-6 text-sm muted">{outcomesError(outcomes.error)}</p> : outcomes.data ? <OutcomeTable agents={outcomes.data.by_agent} /> : <p className="p-6 text-sm muted">Loading call outcomes…</p>}
       </section>
 
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
