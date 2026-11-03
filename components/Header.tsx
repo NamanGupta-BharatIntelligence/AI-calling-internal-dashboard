@@ -7,6 +7,7 @@ const TABS = [
   { href: "/", label: "Insights" },
   { href: "/versions", label: "Versions" },
   { href: "/people", label: "People" },
+  { href: "/campaigns", label: "Campaigns" },
 ];
 
 export default function Header() {
@@ -27,7 +28,7 @@ export default function Header() {
         </div>
         <nav className="flex lg:flex-col gap-1 ml-auto lg:ml-0">
           {TABS.map((t) => (
-            <Link key={t.href} href={t.href} className={"nav-link" + (path === t.href ? " on" : "")}>{t.label}</Link>
+            <Link key={t.href} href={t.href} className={"nav-link" + ((t.href === "/" ? path === "/" : path.startsWith(t.href)) ? " on" : "")}>{t.label}</Link>
           ))}
         </nav>
         <button className="hidden lg:block mx-2 text-left text-xs muted hover:text-[var(--ink)]" onClick={async () => { await fetch("/api/logout", { method: "POST" }); router.replace("/login"); router.refresh(); }}>Sign out</button>
