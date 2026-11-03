@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { blank, date, dateTime, dur, fmt, nf, pretty } from "@/lib/format";
+import { blank, date, dateTime, dur, fmt, hoursLabel, nf, pretty } from "@/lib/format";
 import { SEGMENTS } from "@/lib/segments";
 import { BUCKET } from "@/lib/outcomes";
 
@@ -74,11 +74,15 @@ function CallCard({ l }: { l: any }) {
   const ender = l.end_reason === "USER_ENDS" ? "Caller hung up" : l.end_reason === "AGENT_ENDS" ? "Agent ended" : l.end_reason;
   const bits = [l.direction, l.language_used && "Language: " + l.language_used, l.experiment_id && "Experiment: " + l.experiment_id, l.app_version && "Agent v" + l.app_version, l.num_messages != null && l.num_messages + " messages", l.data_quality && "Quality: " + l.data_quality].filter(Boolean);
   const oc = l.outcome, bucket = oc ? BUCKET[oc.bucket as keyof typeof BUCKET] : null;
+  const cb = l.callback_of;   // set on an inbound call that answers an earlier outbound attempt
+  const cbText = cb ? ["Answers the outbound call on " + dateTime(cb.attempted_at), cb.experiment_id, cb.result && pretty(cb.result), hoursLabel(cb.hours_before) + " later"].filter(Boolean).join(" · ") : "";
   return (
     <article className="border border-stone-200 rounded-lg p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`chip ${chip}`}>{pretty(c)}</span>
+          {cb && <span className="chip bg-sky-50 text-sky-700" title="This person was called earlier and is calling back">Callback</span>}
+          {l.callbacks_received > 0 && <span className="chip bg-sky-50 text-sky-700" title="Inbound calls that answer this call">Called back ×{nf(l.callbacks_received)}</span>}
           {bucket && <span className={`chip ${bucket.cls}`} title={bucket.hint}>{bucket.label}</span>}
           {oc?.is_successful === true && <span className="chip bg-emerald-50 text-emerald-800">Successful call</span>}
           {l.call_status && l.call_status !== c && <span className="chip bg-stone-100 text-stone-600">{pretty(l.call_status)}</span>}
@@ -88,6 +92,7 @@ function CallCard({ l }: { l: any }) {
         <div className="text-[11px] muted">{dateTime(l.attempted_at || l.created_at)}</div>
       </div>
       <div className="text-[11px] text-stone-500 mt-2">{bits.join(" · ")}</div>
+      {cb && <div className="text-[11px] text-sky-700 mt-1">{cbText}</div>}
       {oc?.core_fields_total != null && <div className="text-[11px] text-stone-500 mt-1">Core details captured: {oc.core_fields_captured ?? "—"} of {oc.core_fields_total}{oc.captured_fields?.length ? ` (${oc.captured_fields.map((f: string) => pretty(f)).join(", ")})` : ""}</div>}
 
       {l.call_summary && <p className="text-sm text-stone-800 mt-3">{l.call_summary}</p>}
@@ -146,9 +151,10 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
           {state.loading && <p className="text-sm muted">Loading profile and call history…</p>}
           {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
           {p && (<>
-            <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <section className="grid grid-cols-2 md:grid-cols-5 gap-3">
               <div className="detail-cell"><div className="label">Best call so far</div><div className="mt-2"><span className={`chip ${seg.cls}`}>{seg.label}</span></div></div>
               <div className="detail-cell"><div className="label">Calls</div><div className="text-sm font-semibold mt-1">{nf(cs.connected)} connected / {nf(cs.calls)}</div></div>
+              <div className="detail-cell"><div className="label">Callbacks</div><div className="text-sm font-semibold mt-1">{nf(cs.callbacks)}</div></div>
               <div className="detail-cell"><div className="label">Best call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
               <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>
             </section>

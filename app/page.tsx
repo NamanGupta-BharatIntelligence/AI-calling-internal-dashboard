@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ChartConfiguration } from "chart.js";
 import { api } from "@/lib/api";
-import { dur, nf, pct, pretty } from "@/lib/format";
+import Link from "next/link";
+import { dur, hoursLabel, nf, pct, pretty } from "@/lib/format";
 import { PALETTE, SEGMENTS } from "@/lib/segments";
 import ChartCanvas from "@/components/ChartCanvas";
 import Stats from "@/components/Stats";
@@ -17,6 +18,7 @@ const BarRow = ({ label, n, max }: { label: string; n: number; max: number }) =>
 const HRow = ({ l, a, b }: { l: string; a: number; b: number }) => (
   <div><div className="flex justify-between"><span>{l}</span><span className="muted">{nf(a)} of {nf(b)}</span></div><div className="bar mt-1"><i style={{ width: `${pct(a, b)}%` }} /></div></div>
 );
+const RESULT: Record<string, string> = { connected: "Picked up", busy: "Busy", failed: "Failed", no_answer: "No answer", unknown: "Unknown" };
 const ER: Record<string, string> = { USER_ENDS: "Caller hung up", AGENT_ENDS: "Agent ended", HOLD: "On hold", unknown: "Not recorded" };
 
 export default function InsightsPage() {
@@ -48,7 +50,9 @@ export default function InsightsPage() {
 
     const end: ChartConfiguration = { type: "doughnut", data: { labels: I.end_reasons.map((e: any) => ER[e.reason] || e.reason), datasets: [{ data: I.end_reasons.map((e: any) => e.n), backgroundColor: PALETTE }] },
       options: { maintainAspectRatio: false, plugins: { legend: { position: "right" } } } };
-    return { hour, day, end };
+    const gap: ChartConfiguration | null = I.callbacks ? { type: "bar", data: { labels: I.callbacks.by_gap.map((g: any) => g.label), datasets: [{ label: "Callbacks", data: I.callbacks.by_gap.map((g: any) => g.n), backgroundColor: "#0f766e" }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } } : null;
+    return { hour, day, end, gap };
   }, [I]);
 
   if (error) return <div className="panel p-8 text-center text-sm text-rose-600">{error}</div>;
@@ -72,6 +76,10 @@ export default function InsightsPage() {
   const t = I.totals, p = I.profiles, connRate = pct(t.connected, t.attempts);
   const maxAtt = Math.max(1, ...I.by_experiment.map((e: any) => e.attempts));
   const agentNames: Record<string, string | null> = Object.fromEntries(experiments.map((x) => [x.id, x.agent_name]));
+
+  const C = I.callbacks, ct = C?.totals;
+  const missed = C ? C.by_origin_result.filter((r: any) => r.result !== "connected").reduce((a: number, r: any) => a + r.n, 0) : 0;
+  const maxCalled = Math.max(1, ...(C?.by_experiment || []).map((e: any) => e.contacts_called));
 
   const bullets: string[] = [];
   bullets.push(`${connRate}% of ${nf(t.attempts)} attempts connected. ${nf(t.busy + t.failed + t.no_answer)} did not (${nf(t.busy)} busy, ${nf(t.failed)} failed, ${nf(t.no_answer)} no answer).`);
@@ -101,6 +109,38 @@ export default function InsightsPage() {
       ]} />
 
       <OutcomePanels exp={exp} />
+
+      {C && ct && (
+        <section className="space-y-4">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-2">
+            <div><h2 className="font-bold text-sm">Callbacks</h2><p className="text-xs muted mt-1">An inbound call is a callback when the same person was called outbound earlier. It is linked to their latest earlier outbound attempt, whatever the gap.</p></div>
+            <Link className="text-teal-700 text-xs font-semibold" href={`/people?callback=called_back&experiment=${encodeURIComponent(exp)}`}>See the people who called back →</Link>
+          </div>
+          <Stats cols={4} items={[
+            { label: "Callback calls", value: nf(ct.callbacks), sub: ct.inbound_calls ? `${ct.callback_pct}% of ${nf(ct.inbound_calls)} inbound calls` : "answering calls from this experiment" },
+            { label: "People who called back", value: nf(ct.contacts_called_back), sub: ct.contacts_called ? `${ct.contacts_called_back_pct}% of ${nf(ct.contacts_called)} people called` : "no outbound calls in this selection" },
+            { label: "Typical time to call back", value: hoursLabel(ct.median_hours_to_callback), sub: "median, from the outbound attempt" },
+            { label: "After a missed call", value: nf(missed), sub: ct.callbacks ? `${pct(missed, ct.callbacks)}% of callbacks followed a busy, failed or unanswered call` : "no callbacks yet" },
+          ]} />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="panel p-5"><h3 className="font-bold text-sm">How soon they call back</h3><p className="text-xs muted mb-3">Callbacks by time since the outbound attempt</p>{charts.gap && <ChartCanvas config={charts.gap} />}</div>
+            <div className="panel p-5"><h3 className="font-bold text-sm mb-1">What happened on the outbound call</h3><p className="text-xs muted mb-3">Result of the attempt each callback answers</p>
+              <div className="space-y-2 text-sm">{C.by_origin_result.length ? C.by_origin_result.map((r: any) => <BarRow key={r.result} label={RESULT[r.result] || pretty(r.result)} n={r.n} max={ct.callbacks} />) : <p className="muted">No callbacks yet</p>}</div></div>
+          </div>
+          <div className="panel overflow-hidden">
+            <div className="p-4 sm:px-5 border-b border-stone-100"><h3 className="font-bold text-sm">Callbacks by agent version</h3><p className="text-xs muted mt-1">Each row is the outbound version that made the call people answered.</p></div>
+            <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[640px]">
+              <thead><tr><th>Experiment</th><th className="num">People called</th><th className="num">Called back</th><th className="num">Callback calls</th></tr></thead>
+              <tbody>{C.by_experiment.map((e: any) => (
+                <tr key={e.experiment_id}>
+                  <td><div className={agentNames[e.experiment_id] ? "font-semibold mono" : "font-semibold"}>{agentNames[e.experiment_id] || e.name || e.experiment_id}</div><div className="text-[11px] muted">{e.experiment_id}{e.app_version ? ` · agent v${e.app_version}` : ""}</div></td>
+                  <td className="num"><div>{nf(e.contacts_called)}</div><div className="bar mt-1"><i style={{ width: `${pct(e.contacts_called, maxCalled)}%` }} /></div></td>
+                  <td className="num"><div className="font-semibold">{e.contacts_called_back_pct ?? 0}%</div><div className="text-[11px] muted">{nf(e.contacts_called_back)}</div></td>
+                  <td className="num">{nf(e.callback_calls)}</td>
+                </tr>))}</tbody></table></div>
+          </div>
+        </section>
+      )}
 
       <section className="panel p-5"><h2 className="font-bold text-sm mb-3">What stands out</h2><ul className="space-y-2 text-sm text-stone-700 list-disc pl-5">{bullets.map((b, i) => <li key={i}>{b}</li>)}</ul></section>
 
