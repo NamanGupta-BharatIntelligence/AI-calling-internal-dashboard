@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { capi, STATE_CHIP, stateOf } from "@/lib/campaigns";
-import { dateTime, nf } from "@/lib/format";
+import { dateTime, nf, pct } from "@/lib/format";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function CampaignDetail() {
@@ -49,10 +49,12 @@ function CampaignDetail() {
       {!d && !error && <div className="p-12 text-center text-sm muted">Loading…</div>}
 
       {d && (<>
-        <div className="stats cols-4">
+        <div className="stats cols-6">
           <div><p className="label">Contacts</p><p className="text-2xl font-semibold tnum mt-1">{nf(d.contacts?.contacts)}</p></div>
           <div><p className="label">Sent to Sarvam</p><p className="text-2xl font-semibold tnum mt-1">{nf(d.contacts?.sent)}</p></div>
           <div><p className="label">Calls logged</p><p className="text-2xl font-semibold tnum mt-1">{nf(d.calls)}</p></div>
+          <div><p className="label">Contacts who called back</p><p className="text-2xl font-semibold tnum mt-1">{nf(d.callbacks?.contacts_called_back)}</p><p className="text-[11.5px] muted mt-1">{pct(d.callbacks?.contacts_called_back || 0, d.contacts?.contacts || 0)}% of contacts</p></div>
+          <div><p className="label">Callback calls</p><p className="text-2xl font-semibold tnum mt-1">{nf(d.callbacks?.callback_calls)}</p><p className="text-[11.5px] muted mt-1">inbound calls answering this campaign</p></div>
           <div><p className="label">Created</p><p className="text-sm font-semibold mt-2">{dateTime(c.created_at)}</p></div>
         </div>
 
