@@ -143,7 +143,7 @@ function Wizard() {
             </div>
             <div>
               <p className="label mb-1">Values the agent receives on each call</p>
-              <p className="text-xs muted mb-2">Type the agent&apos;s variable name exactly as it is in Sarvam (e.g. worker_mobile). A name the agent does not have is not rejected: the call simply gets an empty value.</p>
+              <p className="text-xs muted mb-2">Type the agent&apos;s variable name exactly as it is in Sarvam (e.g. worker_mobile). A name the agent does not have is not rejected: the call simply gets an empty value. At launch the backend also fills <span className="mono">worker_mobile</span>, <span className="mono">worker_name</span> and <span className="mono">last_call_summary</span> from past calls, unless you map them here.</p>
               <div className="space-y-2">{vars.map((v, i) => (
                 <div key={i} className="flex gap-2">
                   <input className="field flex-1 mono" placeholder="agent variable" value={v.variable} onChange={(e) => setVar(i, "variable", e.target.value)} />
@@ -167,7 +167,7 @@ function Wizard() {
             <div><p className="label">Duplicates dropped</p><p className="text-2xl font-semibold tnum mt-1">{nf(preview.duplicate_count)}</p></div>
           </div>
           <p className="text-xs muted">{nf(preview.new_profiles)} new people were added to your profiles. Nothing has been sent to Sarvam yet, and the list is saved as a draft.</p>
-          {!!preview.sample?.length && <div className="panel p-4"><p className="label mb-2">First contacts, as the agent will receive them</p>{preview.sample.map((s: any) => <p key={s.phone} className="mono">{s.phone} {JSON.stringify(s.app_variables)}</p>)}</div>}
+          {!!preview.sample?.length && <div className="panel p-4"><p className="label mb-2">First contacts, from your CSV (past-call details are added at launch)</p>{preview.sample.map((s: any) => <p key={s.phone} className="mono">{s.phone} {JSON.stringify(s.app_variables)}</p>)}</div>}
           {!!preview.invalid?.length && <div className="panel p-4"><p className="label mb-2">Skipped: not a valid Indian number{preview.invalid_count > preview.invalid.length ? ` (first ${preview.invalid.length})` : ""}</p><div className="max-h-48 overflow-auto">{preview.invalid.map((r: any) => <p key={r.row} className="text-xs">Row {r.row}: <span className="mono">{r.value || "(empty)"}</span></p>)}</div></div>}
           <div className="flex justify-between"><button className="btn btn-ghost" onClick={() => { setStep(0); setPreview(null); }}>← Back (the draft stays in the list)</button><button className="btn btn-primary" onClick={() => setStep(2)}>Choose agent & schedule →</button></div>
         </section>
