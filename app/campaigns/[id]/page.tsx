@@ -33,7 +33,7 @@ function CampaignDetail() {
         <div>
           <Link href="/campaigns" className="text-xs muted hover:text-[var(--ink)]">← Campaigns</Link>
           <h1 className="text-xl font-semibold tracking-tight mt-1">{c?.name || "Campaign"} {c && <span className={`chip ml-2 align-middle ${STATE_CHIP[st] || STATE_CHIP.draft}`}>{st}</span>}</h1>
-          <p className="text-sm muted mt-1">{c?.experiment_id ? `Experiment ${c.experiment_id}` : "Not launched yet"}</p>
+          <p className="text-sm muted mt-1">{c?.experiment_id ? `Experiment ${c.experiment_id}` : "Not launched yet"}{c?.line_label ? ` · Line ${c.line_label} (${c.line_caller_number})` : c?.sarvam_campaign_id ? " · Line: default (before lines)" : ""}</p>
         </div>
         <div className="flex gap-2">
           <button className="btn btn-ghost" onClick={load}>↻ Refresh</button>
