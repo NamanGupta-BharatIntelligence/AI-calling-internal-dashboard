@@ -3,7 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { capi, CampaignApiError } from "@/lib/campaigns";
+import { lapi, capi, CampaignApiError } from "@/lib/campaigns";
 import { nf } from "@/lib/format";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -45,6 +45,8 @@ function Wizard() {
   // step 3: agent
   const [experiments, setExperiments] = useState<any[]>([]);
   const [prefillId, setPrefillId] = useState("");
+  const [lines, setLines] = useState<any[]>([]);
+  const [lineId, setLineId] = useState("");
   const [agent, setAgent] = useState({ agent_id: "", app_version: "", agent_name: "", prompt_snapshot: "", exp_name: "", exp_id: "" });
   // step 3: schedule and retries (defaults = the settings of the last campaign that was run)
   const [start, setStart] = useState(""), [end, setEnd] = useState("");
@@ -56,9 +58,10 @@ function Wizard() {
   const [shortSecs, setShortSecs] = useState("30");
 
   useEffect(() => { api({ action: "experiments" }).then((j) => setExperiments(j.experiments || [])).catch(() => {}); }, []);
+  useEffect(() => { lapi().then((j) => setLines((j.lines || []).filter((l: any) => l.active))).catch(fail); }, []);
   useEffect(() => {
     if (!draft) return;
-    capi(`/${draft}`).then((j) => { setName(j.campaign.name); setRole(j.campaign.role); setContacts(j.contacts?.contacts || 0); }).catch(fail);
+    capi(`/${draft}`).then((j) => { setName(j.campaign.name); setRole(j.campaign.role); setContacts(j.contacts?.contacts || 0); if (j.campaign.line_id) setLineId(j.campaign.line_id); }).catch(fail);
   }, [draft]);
 
   const pickFile = async (f: File | null) => {
@@ -99,7 +102,7 @@ function Wizard() {
     const en = (b: boolean) => ({ enabled: b });
     const err = { enabled: true, max_retries: 2, retry_interval_minutes: 5 };
     const body = {
-      agent_id: agent.agent_id.trim(), app_version: Number(agent.app_version), agent_name: agent.agent_name.trim(), prompt_snapshot: agent.prompt_snapshot,
+      line_id: lineId, agent_id: agent.agent_id.trim(), app_version: Number(agent.app_version), agent_name: agent.agent_name.trim(), prompt_snapshot: agent.prompt_snapshot,
       experiment: { name: agent.exp_name.trim(), target_role: role, ...(agent.exp_id.trim() ? { id: agent.exp_id.trim() } : {}) },
       allowed_schedule: { allowed_start_time: from, allowed_end_time: to, allowed_days: DAYS.filter((d) => days.includes(d)), timezone: "Asia/Kolkata" },
       retry_config: {
@@ -108,7 +111,7 @@ function Wizard() {
       },
       attempts_per_second: Number(rate), start_timestamp: `${start}:00${IST}`, end_timestamp: `${end}:00${IST}`,
     };
-    if (!confirm(`Start dialling ${nf(contacts)} contacts with ${agent.agent_name} (version ${agent.app_version}) from ${start.replace("T", " ")} IST?`)) return;
+    if (!confirm(`Start dialling ${nf(contacts)} contacts with ${agent.agent_name} (version ${agent.app_version}) on ${lines.find((l) => l.id === lineId)?.label} from ${start.replace("T", " ")} IST?`)) return;
     setBusy(true); setError(null);
     try { await capi(`/${campaignId}/launch`, { method: "POST", json: body }); router.push(`/campaigns/${campaignId}`); }
     catch (e) { fail(e); }
@@ -116,7 +119,7 @@ function Wizard() {
   };
 
   const ready1 = !!file && !!name.trim() && !!phoneCol;
-  const ready3 = agent.agent_id.trim() && Number(agent.app_version) >= 1 && agent.agent_name.trim() && agent.prompt_snapshot.trim() && agent.exp_name.trim() && days.length && start && end;
+  const ready3 = lineId && agent.agent_id.trim() && Number(agent.app_version) >= 1 && agent.agent_name.trim() && agent.prompt_snapshot.trim() && agent.exp_name.trim() && days.length && start && end;
   const L = (label: string, child: React.ReactNode, cls = "") => <label className={cls}><span className="label block mb-1">{label}</span>{child}</label>;
 
   return (
@@ -187,6 +190,12 @@ function Wizard() {
             {L("Prompt snapshot (stored with the experiment so results can be compared with the exact prompt)", <textarea className="field w-full mono h-48" value={agent.prompt_snapshot} onChange={(e) => setAgent({ ...agent, prompt_snapshot: e.target.value })} />)}
             <p className="text-xs muted">If an experiment already exists for this agent and version it is updated with the prompt above and this campaign is added to it. Otherwise a new one is created. Agent name must look like <span className="mono">worker-outbound-agent-v9</span> and be unused.</p>
             <details><summary className="text-xs muted cursor-pointer">Advanced: choose the experiment id yourself</summary><div className="mt-2 max-w-xs">{L("Experiment id (optional)", <input className="field w-full mono" value={agent.exp_id} onChange={(e) => setAgent({ ...agent, exp_id: e.target.value })} placeholder="worker_outbound_v9" />)}</div></details>
+          </div>
+
+          <div className="panel p-5 space-y-3">
+            <div><h2 className="font-bold text-sm">Phone line</h2><p className="text-xs muted mt-1">The number the calls come from. Add or disable lines on the Phone lines page.</p></div>
+            {L("Call from", <select className="field w-full max-w-md" value={lineId} onChange={(e) => setLineId(e.target.value)}><option value="">Choose a line…</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.label} ({l.caller_number})</option>)}</select>)}
+            {!lines.length && <p className="text-xs text-rose-700">No active lines. <Link href="/lines" className="underline">Add one</Link> first.</p>}
           </div>
 
           <div className="panel p-5 space-y-4">

@@ -34,3 +34,16 @@ export const STATE_CHIP: Record<string, string> = {
 };
 export const stateOf = (c: { status: string; sarvam_status?: string | null }) =>
   c.status === "launched" && c.sarvam_status ? c.sarvam_status : c.status;
+
+// Telephony lines (/api/telephony-lines): the connection + caller number a campaign dials from.
+export async function lapi(path = "", init: { method?: string; json?: unknown } = {}): Promise<any> {
+  const r = await fetch(`/api/telephony-lines${path}`, {
+    method: init.method || "GET",
+    headers: init.json !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+  });
+  let j: any = {};
+  try { j = await r.json(); } catch {}
+  if (!r.ok || j.success === false) throw new CampaignApiError(j.error || `Request failed (${r.status})`, Array.isArray(j.details) ? j.details : []);
+  return j;
+}

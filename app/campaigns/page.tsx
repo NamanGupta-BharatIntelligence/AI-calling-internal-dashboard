@@ -23,7 +23,7 @@ export default function CampaignsPage() {
 
       <section className="panel overflow-hidden">
         <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[760px]">
-          <thead><tr><th>Campaign</th><th>Status</th><th>Agent</th><th className="num">Contacts sent</th><th>Created</th><th /></tr></thead>
+          <thead><tr><th>Campaign</th><th>Status</th><th>Agent</th><th>Line</th><th className="num">Contacts sent</th><th>Created</th><th /></tr></thead>
           <tbody>
             {(rows || []).map((c) => { const st = stateOf(c);
               return (
@@ -31,6 +31,7 @@ export default function CampaignsPage() {
                   <td><div className="font-semibold text-sm">{c.name}</div><div className="text-[11px] muted">{c.experiment_id || "no experiment yet"}</div></td>
                   <td><span className={`chip ${STATE_CHIP[st] || STATE_CHIP.draft}`}>{st}</span></td>
                   <td className="text-xs">{c.app_id ? <><div className="mono">{c.app_id}</div><div className="muted">version {c.app_version}</div></> : <span className="muted">not chosen</span>}</td>
+                  <td className="text-xs">{c.line_label ? <><div>{c.line_label}</div><div className="muted mono">{c.line_caller_number}</div></> : <span className="muted">{c.sarvam_campaign_id ? "default (before lines)" : "not chosen"}</span>}</td>
                   <td className="num text-xs">{nf(c.sent)} / {nf(c.contacts)}</td>
                   <td className="text-xs">{dateTime(c.created_at)}</td>
                   <td><Link className="text-teal-700 text-xs font-semibold" href={`/campaigns/${c.id}`}>Open →</Link></td>

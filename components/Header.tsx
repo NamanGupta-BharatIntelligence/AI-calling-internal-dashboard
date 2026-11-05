@@ -8,6 +8,7 @@ const TABS = [
   { href: "/versions", label: "Versions" },
   { href: "/people", label: "People" },
   { href: "/campaigns", label: "Campaigns" },
+  { href: "/lines", label: "Phone lines" },
 ];
 
 export default function Header() {
