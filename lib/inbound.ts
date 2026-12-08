@@ -1,0 +1,38 @@
+export type InboundPerson = {
+  profile_id: string;
+  name: string | null;
+  phone_number: string | null;
+  role: string;
+  calls: number;
+  connected: number;
+  callbacks: number;
+  talk_seconds: number;
+  best_duration: number | null;
+  last_call_at: string;
+  last_call_summary: string | null;
+  segment: string;
+  last_experiment: string | null;
+};
+
+export type InboundOverview = {
+  totals: { calls: number; connected: number; talk_seconds: number; people: number; repeat_callers: number };
+  by_day: { day: string; calls: number; connected: number }[];
+  by_hour: { hour: number; calls: number }[];
+  leaders: { calls: InboundPerson[]; minutes: InboundPerson[]; longest: InboundPerson[]; recent: InboundPerson[] };
+};
+
+export type InboundList = {
+  data: InboundPerson[];
+  pagination: { page: number; limit: number; total_records: number; total_pages: number; has_next_page: boolean };
+};
+
+export async function inboundApi<T = unknown>(payload: Record<string, unknown>): Promise<T> {
+  const r = await fetch("/api/inbound", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.success === false) throw new Error(j.error || `Request failed (${r.status})`);
+  return j as T;
+}

@@ -8,7 +8,7 @@ const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Wage Map | Labour Intelligence",
+  title: "sarvam-inbound | Labour Intelligence",
   description: "Calls, experiments and profiles",
 };
 

@@ -21,7 +21,7 @@ export default function LoginPage() {
 
   return (
     <div className="max-w-sm mx-auto mt-24 panel p-6">
-      <h1 className="text-lg font-semibold tracking-tight">Wage Map</h1>
+      <h1 className="text-lg font-semibold tracking-tight">sarvam-inbound</h1>
       <p className="text-sm muted mt-1">Enter the 6-digit PIN to open the dashboard.</p>
       <form onSubmit={submit} className="mt-5 space-y-3">
         <input

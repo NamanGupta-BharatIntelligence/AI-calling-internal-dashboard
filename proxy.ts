@@ -7,7 +7,12 @@ export async function proxy(req: NextRequest) {
   const secret = process.env.AUTH_SECRET;
   const { pathname } = req.nextUrl;
   const sid = await readSession(req.cookies.get(COOKIE)?.value, secret);
-  if (sid) return NextResponse.next();
+  if (sid) {
+    if (["/versions", "/campaigns", "/lines"].some((p) => pathname === p || pathname.startsWith(p + "/"))) {
+      return NextResponse.redirect(new URL("/", req.url));
+    }
+    return NextResponse.next();
+  }
   if (pathname.startsWith("/api/")) return Response.json({ success: false, error: "Not signed in" }, { status: 401 });
   const to = req.nextUrl.clone();
   to.pathname = "/login";

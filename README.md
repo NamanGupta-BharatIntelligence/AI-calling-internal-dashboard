@@ -1,8 +1,14 @@
-# Wage Map Dashboard
+# sarvam-inbound
 
-Next.js (App Router) dashboard for the Sarvam wage-map calling project. Data comes from the Supabase edge function `dashboard-api`, called through the server proxy `app/api/dashboard/route.ts`.
+Next.js (App Router) dashboard for the Sarvam inbound calling agent. Data comes from the Supabase edge function `dashboard-api`, called through the server proxy `app/api/dashboard/route.ts`.
 
 Screens: Insights (`/`), Versions (`/versions`), People (`/people`), Campaigns (`/campaigns`).
+
+## Inbound agent view
+
+The visible dashboard currently shows only Insights and People for Sarvam app `wage-map-in-82625987-95c1`, across every version. Other pages redirect to Insights. The previous Insights and People implementations are preserved in `components/legacy/`; the other route files remain in place. Calls, rankings, People metrics, and the drawer's call history are scoped to this app's non-duplicate inbound calls. Date filters use India time.
+
+The dashboard sends requests to `/api/inbound`, which fixes the app ID on the server and forwards them to the API-key-protected `/inbound-dashboard` route in `sarvam-backend`. Deploy that backend route before this dashboard. `CAMPAIGN_API_URL` and `CAMPAIGN_API_KEY` must be set; no new environment variables or database migration are needed.
 
 ## Run
     cp .env.example .env.local
