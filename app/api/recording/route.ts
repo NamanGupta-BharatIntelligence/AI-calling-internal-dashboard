@@ -17,11 +17,12 @@ export async function GET(req: Request) {
   // 1. Which interaction and agent is this call?
   const ref = await fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "recording_ref", call_log_id: id }), cache: "no-store" })
     .then((r) => r.json()).catch(() => null);
-  if (!ref?.success || !ref.interaction_id || !ref.app_id) return Response.json({ success: false, error: "No recording reference for this call" }, { status: 404 });
+  if (!ref?.success || !ref.interaction_id || !ref.app_id) return Response.json({ success: false, error: "Recording unavailable for this call" }, { status: 404 });
 
   // 2. Per-session limit on plays (counted in the database, so it holds across server instances).
   const gate = await fetch(auth, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "play", key: sid }), cache: "no-store" }).catch(() => null);
   if (gate?.status === 429) return Response.json({ success: false, error: "Too many recordings played this hour. Try again later." }, { status: 429 });
+  if (!gate?.ok || !(await gate.json().catch(() => null))?.success) return Response.json({ success: false, error: "Recording access could not be checked. Try again later." }, { status: 502 });
 
   // 3. Fetch the audio from Sarvam (GET .../recordings/{interaction_id}). The id contains "/" and ":", so encode it.
   const base = `https://apps.sarvam.ai/api/analytics/v1/${encodeURIComponent(org)}/${encodeURIComponent(ws)}/${encodeURIComponent(ref.app_id)}`;

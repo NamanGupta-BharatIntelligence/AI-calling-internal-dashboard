@@ -5,10 +5,7 @@ import { useEffect, useState } from "react";
 
 const TABS = [
   { href: "/", label: "Insights" },
-  { href: "/versions", label: "Versions" },
   { href: "/people", label: "People" },
-  { href: "/campaigns", label: "Campaigns" },
-  { href: "/lines", label: "Phone lines" },
 ];
 
 export default function Header() {
@@ -25,7 +22,7 @@ export default function Header() {
       <div className="flex lg:flex-col gap-2 lg:gap-6 items-center lg:items-stretch px-4 lg:px-4 py-3 lg:py-5">
         <div className="flex items-center gap-2 lg:px-2">
           <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent)]" />
-          <span className="font-semibold tracking-tight">Wage Map</span>
+          <span className="font-semibold tracking-tight">sarvam-inbound</span>
         </div>
         <nav className="flex lg:flex-col gap-1 ml-auto lg:ml-0">
           {TABS.map((t) => (

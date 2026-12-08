@@ -96,7 +96,9 @@ function CallCard({ l }: { l: any }) {
       {oc?.core_fields_total != null && <div className="text-[11px] text-stone-500 mt-1">Core details captured: {oc.core_fields_captured ?? "—"} of {oc.core_fields_total}{oc.captured_fields?.length ? ` (${oc.captured_fields.map((f: string) => pretty(f)).join(", ")})` : ""}</div>}
 
       {l.call_summary && <p className="text-sm text-stone-800 mt-3">{l.call_summary}</p>}
-      {c === "connected" && l.duration_sec > 0 && <div className="mt-3"><Recording id={l.id} /></div>}
+      {c === "connected" && <div className="mt-3">{l.interaction_id && l.recording_available !== false
+        ? <Recording id={l.id} />
+        : <span className="text-xs muted">Recording unavailable for this call</span>}</div>}
       {c === "connected" && <details className="mt-3"><summary className="text-xs font-semibold text-teal-700 cursor-pointer">Transcript</summary><p className="text-sm text-stone-700 mt-2 whitespace-pre-wrap break-words">{transcriptText(l)}</p></details>}
       {l.interviewer_notes && <p className="text-xs text-stone-500 mt-3">Notes: {l.interviewer_notes}</p>}
     </article>
@@ -104,19 +106,19 @@ function CallCard({ l }: { l: any }) {
 }
 
 // Unmounted entirely when closed; keyed by id so each profile starts from a clean state.
-export default function ProfileDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
-  return id ? <DrawerBody key={id} id={id} onClose={onClose} /> : null;
+export default function ProfileDrawer({ id, onClose, request = api }: { id: string | null; onClose: () => void; request?: typeof api }) {
+  return id ? <DrawerBody key={id} id={id} onClose={onClose} request={request} /> : null;
 }
 
-function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
+function DrawerBody({ id, onClose, request }: { id: string; onClose: () => void; request: typeof api }) {
   const [state, setState] = useState<{ profile?: any; calls: any[]; total: number; hasNext: boolean; page: number; error?: string; loading: boolean }>({ calls: [], total: 0, hasNext: false, page: 1, loading: true });
   const [moreBusy, setMoreBusy] = useState(false);
 
   useEffect(() => {
-    api({ action: "detail", profile_id: id, call_pagination: { page: 1, limit: 10 } })
+    request({ action: "detail", profile_id: id, call_pagination: { page: 1, limit: 10 } })
       .then((j) => setState({ profile: j.profile, calls: j.call_logs || [], total: j.call_pagination.total_records, hasNext: j.call_pagination.has_next_page, page: 1, loading: false }))
       .catch((e) => setState({ calls: [], total: 0, hasNext: false, page: 1, loading: false, error: e.message }));
-  }, [id]);
+  }, [id, request]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -128,7 +130,7 @@ function DrawerBody({ id, onClose }: { id: string; onClose: () => void }) {
     setMoreBusy(true);
     try {
       const page = state.page + 1;
-      const m = await api({ action: "detail", profile_id: id, call_pagination: { page, limit: 10 } });
+      const m = await request({ action: "detail", profile_id: id, call_pagination: { page, limit: 10 } });
       setState((s) => ({ ...s, calls: [...s.calls, ...(m.call_logs || [])], hasNext: m.call_pagination.has_next_page, page }));
     } catch (e: any) { setState((s) => ({ ...s, error: e.message })); }
     setMoreBusy(false);
