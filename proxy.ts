@@ -8,11 +8,13 @@ export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const sid = await readSession(req.cookies.get(COOKIE)?.value, secret);
   if (sid) {
+    if (pathname === "/login") return NextResponse.redirect(new URL("/", req.url));
     if (["/versions", "/campaigns", "/lines"].some((p) => pathname === p || pathname.startsWith(p + "/"))) {
       return NextResponse.redirect(new URL("/", req.url));
     }
     return NextResponse.next();
   }
+  if (pathname === "/login") return NextResponse.next();
   if (pathname.startsWith("/api/")) return Response.json({ success: false, error: "Not signed in" }, { status: 401 });
   const to = req.nextUrl.clone();
   to.pathname = "/login";
@@ -21,5 +23,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|api/login|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!api/login|_next/static|_next/image|favicon.ico).*)"],
 };

@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { blank, date, dateTime, dur, fmt, hoursLabel, nf, pretty } from "@/lib/format";
 import { SEGMENTS } from "@/lib/segments";
 import { BUCKET } from "@/lib/outcomes";
+import type { InboundTag } from "@/lib/inbound";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const WORKER_GROUPS: [string, string[]][] = [
@@ -105,12 +106,68 @@ function CallCard({ l }: { l: any }) {
   );
 }
 
-// Unmounted entirely when closed; keyed by id so each profile starts from a clean state.
-export default function ProfileDrawer({ id, onClose, request = api }: { id: string | null; onClose: () => void; request?: typeof api }) {
-  return id ? <DrawerBody key={id} id={id} onClose={onClose} request={request} /> : null;
+function TagEditor({ profileId, tags, request, onChange }: { profileId: string; tags: InboundTag[]; request: typeof api; onChange: (tags: InboundTag[]) => void }) {
+  const [catalog, setCatalog] = useState<InboundTag[]>([]);
+  const [name, setName] = useState("");
+  const [choice, setChoice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    request({ action: "tags" }).then((j) => { if (active) setCatalog(j.tags || []); })
+      .catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [request]);
+
+  const add = async (tagId: string) => {
+    setBusy(true); setError("");
+    try {
+      const result = await request({ action: "add_tag", profile_id: profileId, tag_id: tagId });
+      onChange(result.tags || []); setChoice("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not add tag"); }
+    setBusy(false);
+  };
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true); setError("");
+    try {
+      const result = await request({ action: "create_tag", name: name.trim() });
+      const tag = result.tag as InboundTag;
+      setCatalog((current) => current.some((t) => t.id === tag.id) ? current : [...current, tag].sort((a, b) => a.name.localeCompare(b.name)));
+      const updated = await request({ action: "add_tag", profile_id: profileId, tag_id: tag.id });
+      onChange(updated.tags || []); setName("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not create tag"); }
+    setBusy(false);
+  };
+  const remove = async (tagId: string) => {
+    setBusy(true); setError("");
+    try {
+      const result = await request({ action: "remove_tag", profile_id: profileId, tag_id: tagId });
+      onChange(result.tags || []);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not remove tag"); }
+    setBusy(false);
+  };
+  const available = catalog.filter((tag) => !tags.some((assigned) => assigned.id === tag.id));
+
+  return <section className="rounded-lg border border-stone-200 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-sm">Tags</h3><span className="text-xs muted">Organize this person for the dashboard</span></div>
+    <div className="flex flex-wrap gap-2 mt-3">{tags.length ? tags.map((tag) => <span key={tag.id} className="inline-flex items-center gap-1.5 rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-800">{tag.name}<button type="button" disabled={busy} onClick={() => remove(tag.id)} className="text-teal-600 hover:text-rose-700 disabled:opacity-50" aria-label={`Remove ${tag.name} tag`}>×</button></span>) : <p className="text-xs muted">No tags yet.</p>}</div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+      <label><span className="label block mb-1">Add an existing tag</span><select className="field w-full" disabled={busy || !available.length} value={choice} onChange={(e) => { const id = e.target.value; setChoice(id); if (id) void add(id); }}><option value="">{available.length ? "Choose a tag" : "No other tags"}</option>{available.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
+      <form onSubmit={create}><label className="label block mb-1" htmlFor={`new-tag-${profileId}`}>Create a new tag</label><div className="flex gap-2"><input id={`new-tag-${profileId}`} className="field min-w-0 flex-1" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Follow up" /><button className="btn btn-primary" disabled={busy || !name.trim()}>Add</button></div></form>
+    </div>
+    {error && <p className="text-xs text-rose-700 mt-2" role="alert">{error}</p>}
+  </section>;
 }
 
-function DrawerBody({ id, onClose, request }: { id: string; onClose: () => void; request: typeof api }) {
+// Unmounted entirely when closed; keyed by id so each profile starts from a clean state.
+export default function ProfileDrawer({ id, onClose, request = api, tagsEnabled = false, onTagsChange }: { id: string | null; onClose: () => void; request?: typeof api; tagsEnabled?: boolean; onTagsChange?: () => void }) {
+  return id ? <DrawerBody key={id} id={id} onClose={onClose} request={request} tagsEnabled={tagsEnabled} onTagsChange={onTagsChange} /> : null;
+}
+
+function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: string; onClose: () => void; request: typeof api; tagsEnabled: boolean; onTagsChange?: () => void }) {
   const [state, setState] = useState<{ profile?: any; calls: any[]; total: number; hasNext: boolean; page: number; error?: string; loading: boolean }>({ calls: [], total: 0, hasNext: false, page: 1, loading: true });
   const [moreBusy, setMoreBusy] = useState(false);
 
@@ -139,6 +196,7 @@ function DrawerBody({ id, onClose, request }: { id: string; onClose: () => void;
   const p = state.profile, cs = p?.call_summary || {}, seg = SEGMENTS[cs.segment] || SEGMENTS.not_called;
   const meta = p?.attributes_meta || {};
   const known = Object.entries(p?.attributes || {});
+  const updateTags = (tags: InboundTag[]) => { setState((current) => ({ ...current, profile: { ...current.profile, tags } })); onTagsChange?.(); };
 
   return (
     <>
@@ -146,7 +204,7 @@ function DrawerBody({ id, onClose, request }: { id: string; onClose: () => void;
       <aside className={`fixed z-40 top-0 right-0 h-full w-full max-w-3xl bg-white shadow-2xl overflow-y-auto drawer-in`}>
         <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-stone-200 p-5 flex justify-between items-start z-10">
           <div><p className="label">Profile</p><h2 className="text-xl font-semibold mt-1">{p ? p.name || "Name not provided" : "Profile"}</h2>
-            <p className="text-xs muted mt-1">{p ? `${p.phone_number || "No phone"} · ${p.role} · Added ${date(p.created_at)}` : ""}</p></div>
+            <p className="text-xs muted mt-1">{p ? `${p.phone_number || "No phone"} · Added ${date(p.created_at)}` : ""}</p>{/* Role status hidden for now; p.role still selects older survey fields. */}</div>
           <button className="btn btn-ghost" onClick={onClose} aria-label="Close">Close</button>
         </div>
         <div className="p-5 space-y-6">
@@ -160,6 +218,7 @@ function DrawerBody({ id, onClose, request }: { id: string; onClose: () => void;
               <div className="detail-cell"><div className="label">Best call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
               <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>
             </section>
+            {tagsEnabled && <TagEditor profileId={id} tags={p.tags || []} request={request} onChange={updateTags} />}
             {p.last_call_summary && <section className="rounded-lg bg-teal-50 border border-teal-100 p-4"><div className="label text-teal-700">Latest call summary</div><p className="text-sm text-teal-950 mt-2 leading-relaxed">{p.last_call_summary}</p></section>}
             {known.length > 0 && <section><h3 className="font-bold text-sm mb-3">What we know</h3><div className="detail-row">{known.map(([k, v]) => (
               <div key={k} className="detail-cell"><div className="label">{pretty(k)}</div><div className="text-sm font-semibold text-stone-800 mt-1 break-words">{fmt(v)}</div>

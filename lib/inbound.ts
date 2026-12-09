@@ -1,3 +1,5 @@
+export type InboundTag = { id: string; name: string; people_count?: number };
+
 export type InboundPerson = {
   profile_id: string;
   name: string | null;
@@ -12,6 +14,7 @@ export type InboundPerson = {
   last_call_summary: string | null;
   segment: string;
   last_experiment: string | null;
+  tags: InboundTag[];
 };
 
 export type InboundOverview = {

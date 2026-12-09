@@ -1,7 +1,7 @@
 // Login session: a signed cookie `sid.expiry.signature`. Signed with AUTH_SECRET (HMAC-SHA256, Web Crypto,
 // so it works in both the proxy and route handlers). Rotating AUTH_SECRET logs everyone out.
 export const COOKIE = "wm_session";
-export const SESSION_HOURS = 12;
+export const SESSION_HOURS = 24 * 30;
 
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");

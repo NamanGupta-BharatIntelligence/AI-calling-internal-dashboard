@@ -8,7 +8,9 @@ Screens: Insights (`/`), Versions (`/versions`), People (`/people`), Campaigns (
 
 The visible dashboard currently shows only Insights and People for Sarvam app `wage-map-in-82625987-95c1`, across every version. Other pages redirect to Insights. The previous Insights and People implementations are preserved in `components/legacy/`; the other route files remain in place. Calls, rankings, People metrics, and the drawer's call history are scoped to this app's non-duplicate inbound calls. Date filters use India time.
 
-The dashboard sends requests to `/api/inbound`, which fixes the app ID on the server and forwards them to the API-key-protected `/inbound-dashboard` route in `sarvam-backend`. Deploy that backend route before this dashboard. `CAMPAIGN_API_URL` and `CAMPAIGN_API_KEY` must be set; no new environment variables or database migration are needed.
+The dashboard sends requests to `/api/inbound`, which fixes the app ID on the server and forwards them to the API-key-protected `/inbound-dashboard` route in `sarvam-backend`. Deploy that backend route before this dashboard. `CAMPAIGN_API_URL` and `CAMPAIGN_API_KEY` must be set; no new environment variables are needed.
+
+Dashboard users can create reusable tags and add or remove them from a person in the profile drawer. Tags are stored in Postgres and included in People CSV exports. Apply the backend's `migrations/007_inbound_profile_tags.sql` before deploying this version.
 
 ## Run
     cp .env.example .env.local

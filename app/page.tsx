@@ -123,6 +123,6 @@ export default function InsightsPage() {
         <div className="px-6 py-3 border-t border-stone-100 text-[11px] muted">Showing the top 10 callers · Non-duplicate inbound calls only</div>
       </section>
     </> : null}
-    <ProfileDrawer id={selected} onClose={closeDrawer} request={request} />
+    <ProfileDrawer id={selected} onClose={closeDrawer} request={request} tagsEnabled />
   </div>;
 }

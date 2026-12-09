@@ -1,12 +1,10 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const router = useRouter();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -15,7 +13,7 @@ export default function LoginPage() {
       const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.success) { setError(j.error || `Login failed (${r.status})`); setPin(""); setBusy(false); return; }
-      router.replace("/"); router.refresh();
+      window.location.replace("/");
     } catch { setError("Could not reach the server"); setBusy(false); }
   }
 
