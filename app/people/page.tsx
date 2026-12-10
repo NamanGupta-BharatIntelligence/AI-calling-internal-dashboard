@@ -2,15 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import ProfileDrawer from "@/components/ProfileDrawer";
+import Pagination from "@/components/Pagination";
 import type { api } from "@/lib/api";
 import { dur, nf } from "@/lib/format";
 import { inboundApi, type InboundList, type InboundTag } from "@/lib/inbound";
 import { SEGMENTS } from "@/lib/segments";
 
 // Role filtering is paused with the worker/contractor/unknown status display.
-type Filters = { search: string; tag_id: string; segment: string; callback: string; start: string; end: string };
-const EMPTY: Filters = { search: "", tag_id: "", segment: "all", callback: "all", start: "", end: "" };
-const PAGE_SIZE = 20;
+type Filters = { search: string; source: string; tag_id: string; gender: string; segment: string; callback: string; start: string; end: string };
+const EMPTY: Filters = { search: "", source: "all", tag_id: "", gender: "all", segment: "all", callback: "all", start: "", end: "" };
 const ist = (v: string | null) => v ? new Date(v).toLocaleString("en-IN", {
   timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
 }) : "—";
@@ -20,10 +20,26 @@ const csvCell = (value: unknown) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+function SourceMarks({ person }: { person: InboundList["data"][number] }) {
+  return <span className="inline-flex items-center gap-1 mr-2 align-middle">
+    {person.has_meta_lead && <span title="Meta lead" aria-label="Meta lead" className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-50 text-blue-700">
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" aria-hidden="true">
+        <path d="M3 15.5c2.2-5.6 4.6-8.4 7.1-8.4 3.5 0 5.8 9.8 9.1 9.8 1.1 0 2.2-1 3.8-3.6M3 15.5c1.2 2.4 2.4 3.6 3.7 3.6 3.3 0 5.6-12 9.1-12 2 0 4.1 2.8 6.3 8.4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    </span>}
+    {person.has_sarvam_call && <span title="Sarvam call" aria-label="Sarvam call" className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-teal-50 text-teal-700">
+      <svg viewBox="0 0 24 24" className="w-3 h-3" fill="currentColor" aria-hidden="true">
+        <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.58.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.46.57 3.58.11.36.02.76-.25 1.02l-2.22 2.2Z" />
+      </svg>
+    </span>}
+  </span>;
+}
+
 export default function PeoplePage() {
   const [draft, setDraft] = useState<Filters>(EMPTY);
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [data, setData] = useState<InboundList | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -35,11 +51,11 @@ export default function PeoplePage() {
 
   useEffect(() => {
     let active = true;
-    inboundApi<InboundList>({ action: "people", filters, pagination: { page, limit: PAGE_SIZE } })
+    inboundApi<InboundList>({ action: "people", filters, pagination: { page, limit: pageSize } })
       .then((j) => { if (active) { setData(j); setError(""); setLoading(false); } })
       .catch((e) => { if (active) { setError(e.message); setLoading(false); } });
     return () => { active = false; };
-  }, [filters, page, tick]);
+  }, [filters, page, pageSize, tick]);
   useEffect(() => {
     let active = true;
     inboundApi<{ tags: InboundTag[] }>({ action: "tags" })
@@ -52,7 +68,7 @@ export default function PeoplePage() {
     if (next.start && next.end && next.end < next.start) { setError("End date must be on or after start date."); return; }
     setLoading(true); setPage(1); setFilters({ ...next });
   };
-  const pick = (key: "tag_id" | "segment" | "callback") => (e: React.ChangeEvent<HTMLSelectElement>) => {
+  const pick = (key: "source" | "tag_id" | "gender" | "segment" | "callback") => (e: React.ChangeEvent<HTMLSelectElement>) => {
     const next = { ...draft, [key]: e.target.value }; setDraft(next); apply(next);
   };
   const exportCsv = async () => {
@@ -80,33 +96,41 @@ export default function PeoplePage() {
 
   return <div className="space-y-6">
     <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-      <div><h1 className="text-xl font-semibold tracking-tight">People</h1><p className="text-sm muted mt-1">Find callers, review their inbound calls, and export the list.</p></div>
-      <p className="text-xs muted">{nf(pg?.total_records || 0)} people · all agent versions</p>
+      <div><h1 className="text-xl font-semibold tracking-tight">People</h1><p className="text-sm muted mt-1">Find callers and Meta leads, review call history, and export the list.</p></div>
+      <p className="text-xs muted">{nf(pg?.total_records || 0)} people · inbound callers and linked Meta leads</p>
     </section>
 
     <section className="panel p-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-[minmax(180px,2fr)_minmax(140px,1.3fr)_minmax(165px,1.6fr)_minmax(120px,1.1fr)_minmax(130px,1.1fr)_minmax(130px,1.1fr)_auto] gap-3 items-end">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-[minmax(180px,2fr)_minmax(130px,1.2fr)_minmax(140px,1.3fr)_minmax(130px,1.1fr)_minmax(165px,1.6fr)_minmax(120px,1.1fr)_minmax(130px,1.1fr)_minmax(130px,1.1fr)_auto] gap-3 items-end">
         <label className="min-w-0"><span className="label block mb-1">Search</span><input className="field w-full text-sm" placeholder="Name or phone number" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} onKeyDown={(e) => e.key === "Enter" && apply()} /></label>
-        {/* Type filter is hidden while role status is not shown. Backend filtering stays available. */}
+        <label className="min-w-0"><span className="label block mb-1">Source</span><select className="field w-full text-sm" value={draft.source} onChange={pick("source")}><option value="all">All sources</option><option value="meta">Meta lead</option><option value="sarvam">Sarvam call</option><option value="meta_only">Meta only</option><option value="sarvam_only">Sarvam only</option><option value="both">Both</option></select></label>
         <label className="min-w-0"><span className="label block mb-1">Tag</span><select className="field w-full text-sm" value={draft.tag_id} onChange={pick("tag_id")}><option value="">All tags</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
+        <label className="min-w-0"><span className="label block mb-1">Gender</span><select className="field w-full text-sm" value={draft.gender} onChange={pick("gender")}><option value="all">Any</option><option value="male">Male</option><option value="female">Female</option></select></label>
+        {/* Type filter is hidden while role status is not shown. Backend filtering stays available. */}
         <label className="min-w-0"><span className="label block mb-1">Best call so far</span><select className="field w-full text-sm" value={draft.segment} onChange={pick("segment")}><option value="all">Any</option>{Object.entries(SEGMENTS).filter(([key]) => key !== "not_called").map(([key, segment]) => <option key={key} value={key}>{segment.label}</option>)}</select></label>
         <label className="min-w-0"><span className="label block mb-1">Callbacks</span><select className="field w-full text-sm" value={draft.callback} onChange={pick("callback")}><option value="all">Any</option><option value="called_back">Called back</option><option value="never">Never</option></select></label>
         <label className="min-w-0"><span className="label block mb-1">From · IST</span><input type="date" className="field w-full text-sm" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
         <label className="min-w-0"><span className="label block mb-1">To · IST</span><input type="date" className="field w-full text-sm" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
         <div><button className="btn btn-primary w-full" onClick={() => apply()}>Apply</button></div>
       </div>
-      {(draft.search || draft.tag_id || draft.segment !== "all" || draft.callback !== "all" || draft.start || draft.end) && <button className="text-xs font-semibold text-teal-700 hover:underline mt-3" onClick={() => { setDraft(EMPTY); apply(EMPTY); }}>Reset filters</button>}
+      {(draft.search || draft.source !== "all" || draft.tag_id || draft.gender !== "all" || draft.segment !== "all" || draft.callback !== "all" || draft.start || draft.end) && <button className="text-xs font-semibold text-teal-700 hover:underline mt-3" onClick={() => { setDraft(EMPTY); apply(EMPTY); }}>Reset filters</button>}
     </section>
 
     <section className="panel overflow-hidden">
       <div className="p-4 sm:px-5 border-b border-stone-100 flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="font-bold text-sm">Results</h2><p className="text-xs muted mt-1">{loading ? "Loading people…" : `${nf(pg?.total_records || 0)} matching people`}</p></div>
-        <div className="flex gap-2"><button className="btn btn-ghost" disabled={exporting} onClick={exportCsv}>{exporting ? "Exporting…" : "⇩ Export CSV"}</button><button className="btn btn-ghost" onClick={() => { setLoading(true); setTick((t) => t + 1); }}>↻ Refresh</button></div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex items-center gap-3 text-[11px] muted" aria-label="Profile source legend">
+            <span className="inline-flex items-center gap-1"><span className="text-blue-700 text-base leading-none" aria-hidden="true">∞</span>Meta lead</span>
+            <span className="inline-flex items-center gap-1"><svg viewBox="0 0 24 24" className="w-3 h-3 text-teal-700" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.58.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.46.57 3.58.11.36.02.76-.25 1.02l-2.22 2.2Z" /></svg>Sarvam call</span>
+          </div>
+          <div className="flex gap-2"><button className="btn btn-ghost" disabled={exporting} onClick={exportCsv}>{exporting ? "Exporting…" : "⇩ Export CSV"}</button><button className="btn btn-ghost" onClick={() => { setLoading(true); setTick((t) => t + 1); }}>↻ Refresh</button></div>
+        </div>
       </div>
       {error && <div className="px-6 py-3 text-sm text-rose-700 bg-rose-50 border-b border-rose-100">{error}</div>}
       <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[860px]"><thead><tr><th>Person</th><th>Best call</th><th className="num">Calls</th><th className="num">Time on calls</th><th>Last call</th><th /></tr></thead><tbody>
         {rows.map((p) => { const segment = SEGMENTS[p.segment] || SEGMENTS.not_called; return <tr key={p.profile_id} className="row-link" onClick={() => setSelected(p.profile_id)}>
-          <td className="!py-4"><div className="font-semibold text-sm">{p.name || "Name not provided"}</div>{/* Role badge hidden for now; p.role remains in the API response. */}<div className="text-[11px] muted mono mt-1">{p.phone_number || "No phone"}</div>{p.tags?.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{p.tags.map((t) => <span key={t.id} className="chip bg-teal-50 text-teal-800">{t.name}</span>)}</div>}</td>
+          <td className="!py-4"><div className="font-semibold text-sm"><SourceMarks person={p} />{p.name || "Name not provided"}</div>{/* Role badge hidden for now; p.role remains in the API response. */}<div className="text-[11px] muted mono mt-1">{p.phone_number || "No phone"}</div>{p.tags?.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{p.tags.map((t) => <span key={t.id} className="chip bg-teal-50 text-teal-800">{t.name}</span>)}</div>}</td>
           <td className="!py-4"><span className={`chip ${segment.cls}`}>{segment.label}</span>{p.callbacks > 0 && <div className="text-[11px] text-sky-700 mt-1.5">Called back {nf(p.callbacks)} {p.callbacks === 1 ? "time" : "times"}</div>}</td>
           <td className="num !py-4"><div className="font-semibold text-sm">{nf(p.calls)}</div><div className="text-[11px] muted">{nf(p.connected)} connected</div></td>
           <td className="num !py-4"><div className="font-semibold text-sm">{(Number(p.talk_seconds) / 60).toFixed(1)} min</div><div className="text-[11px] muted">best {dur(p.best_duration)}</div></td>
@@ -115,7 +139,10 @@ export default function PeoplePage() {
         </tr>; })}
       </tbody></table></div>
       {(loading || !rows.length) && <div className="p-12 text-center text-sm muted">{loading ? "Loading people…" : "No people match these filters."}</div>}
-      <div className="px-5 sm:px-6 py-4 border-t border-stone-100 flex items-center justify-between"><span className="text-xs muted">Page {page} of {totalPages}</span><div className="flex gap-2"><button className="btn btn-ghost" disabled={page <= 1} onClick={() => { setLoading(true); setPage(page - 1); }}>Previous</button><button className="btn btn-ghost" disabled={page >= totalPages} onClick={() => { setLoading(true); setPage(page + 1); }}>Next</button></div></div>
+      <div className="px-5 sm:px-6 py-4 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center gap-4 sm:justify-between">
+        <div className="flex items-center gap-2 text-xs muted"><label htmlFor="people-page-size">Rows per page</label><select id="people-page-size" className="field !py-1.5 !px-2" value={pageSize} onChange={(e) => { setLoading(true); setPage(1); setPageSize(Number(e.target.value)); }}><option value={20}>20</option><option value={50}>50</option><option value={100}>100</option></select><span>{loading ? "Loading…" : `Showing ${pg?.total_records ? (page - 1) * pageSize + 1 : 0}–${Math.min(page * pageSize, pg?.total_records || 0)} of ${nf(pg?.total_records || 0)}`}</span></div>
+        <Pagination page={page} totalPages={totalPages} onChange={(next) => { setLoading(true); setPage(next); }} />
+      </div>
     </section>
     <ProfileDrawer id={selected} onClose={closeDrawer} request={request} tagsEnabled onTagsChange={() => setTick((t) => t + 1)} />
   </div>;

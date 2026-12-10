@@ -10,11 +10,13 @@ export type InboundPerson = {
   callbacks: number;
   talk_seconds: number;
   best_duration: number | null;
-  last_call_at: string;
+  last_call_at: string | null;
   last_call_summary: string | null;
   segment: string;
   last_experiment: string | null;
   tags: InboundTag[];
+  has_meta_lead: boolean;
+  has_sarvam_call: boolean;
 };
 
 export type InboundOverview = {
@@ -22,6 +24,11 @@ export type InboundOverview = {
   by_day: { day: string; calls: number; connected: number }[];
   by_hour: { hour: number; calls: number }[];
   leaders: { calls: InboundPerson[]; minutes: InboundPerson[]; longest: InboundPerson[]; recent: InboundPerson[] };
+};
+
+export type InboundLeaderboard = {
+  data: InboundPerson[];
+  pagination: { page: number; limit: number; total_records: number; total_pages: number; has_next_page: boolean };
 };
 
 export type InboundList = {
