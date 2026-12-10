@@ -2,9 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  // Dev only: lets the ngrok tunnel reach the dev server's HMR/font endpoints. Hostname only, no scheme or port.
-  // A free ngrok URL changes each time you start ngrok, so update this line (or use ngrok's one free static domain).
-  allowedDevOrigins: ["e42a-157-20-14-50.ngrok-free.app"],
+  // Dev only: lets this ngrok tunnel reach the dev server's HMR/font endpoints. Hostname only, no scheme or port.
+  // Update when ngrok assigns a different temporary hostname.
+  allowedDevOrigins: ["josef-spiry-overply.ngrok-free.dev"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
