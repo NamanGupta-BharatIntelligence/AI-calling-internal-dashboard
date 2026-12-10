@@ -121,7 +121,7 @@ function CallCard({ l }: { l: any }) {
       {c === "connected" && <div className="mt-3">{l.interaction_id && l.recording_available !== false
         ? <Recording id={l.id} />
         : <span className="text-xs muted">Recording unavailable for this call</span>}</div>}
-      {c === "connected" && <details className="mt-3"><summary className="text-xs font-semibold text-teal-700 cursor-pointer">Transcript</summary><p className="text-sm text-stone-700 mt-2 whitespace-pre-wrap break-words">{transcriptText(l)}</p></details>}
+      {c === "connected" && <details className="mt-3"><summary className="btn btn-primary min-h-12 px-5 text-sm list-none cursor-pointer inline-flex items-center [&::-webkit-details-marker]:hidden"><svg viewBox="0 0 24 24" className="w-4 h-4 mr-2" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M7 3.75h7l4 4V20a.25.25 0 0 1-.25.25h-10.5A.25.25 0 0 1 7 20V4a.25.25 0 0 1 .25-.25Z"/><path d="M14 4v4h4M10 12h5M10 15h5M10 18h3" strokeLinecap="round" strokeLinejoin="round"/></svg>Transcript</summary><p className="text-sm text-stone-700 mt-3 whitespace-pre-wrap break-words">{transcriptText(l)}</p></details>}
       {l.interviewer_notes && <p className="text-xs text-stone-500 mt-3">Notes: {l.interviewer_notes}</p>}
     </article>
   );

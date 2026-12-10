@@ -101,7 +101,7 @@ export default function PeoplePage() {
     </section>
 
     <section className="panel p-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-[minmax(180px,2fr)_minmax(130px,1.2fr)_minmax(140px,1.3fr)_minmax(130px,1.1fr)_minmax(165px,1.6fr)_minmax(120px,1.1fr)_minmax(130px,1.1fr)_minmax(130px,1.1fr)_auto] gap-3 items-end">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5 gap-3 items-end">
         <label className="min-w-0"><span className="label block mb-1">Search</span><input className="field w-full text-sm" placeholder="Name or phone number" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} onKeyDown={(e) => e.key === "Enter" && apply()} /></label>
         <label className="min-w-0"><span className="label block mb-1">Source</span><select className="field w-full text-sm" value={draft.source} onChange={pick("source")}><option value="all">All sources</option><option value="meta">Meta lead</option><option value="sarvam">Sarvam call</option><option value="meta_only">Meta only</option><option value="sarvam_only">Sarvam only</option><option value="both">Both</option></select></label>
         <label className="min-w-0"><span className="label block mb-1">Tag</span><select className="field w-full text-sm" value={draft.tag_id} onChange={pick("tag_id")}><option value="">All tags</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
