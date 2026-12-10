@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { blank, date, dateTime, dur, fmt, hoursLabel, nf, pretty } from "@/lib/format";
 import { SEGMENTS } from "@/lib/segments";
@@ -14,7 +14,6 @@ const WORKER_GROUPS: [string, string[]][] = [
   ["Availability & preferences", ["days_worked_last_7", "days_looked_no_work_last_7", "employers_last_30d", "work_kinds_last_30d", "highest_known_day_rate_inr", "highest_rate_work_and_place", "barriers_to_better_work", "would_switch_for_100_more", "lowest_day_rate_accepted_inr", "max_travel_min_each_way", "willing_to_relocate", "advance_or_loan_taken"]],
 ];
 const CONTRACTOR_KEYS = ["company_or_agency_name", "organization_name", "sectors_active", "total_workers_managed", "total_workers", "base_location", "primary_location", "work_types"];
-const CALL_PAGE_SIZE = 20;
 
 function Section({ title, fields, hideEmpty }: { title: string; fields: [string, unknown][]; hideEmpty?: boolean }) {
   const cells = fields.filter(([, v]) => !blank(v));
@@ -45,10 +44,6 @@ function Recording({ id }: { id: string }) {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [src, setSrc] = useState("");
   const [err, setErr] = useState("");
-  const [playing, setPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const audio = useRef<HTMLAudioElement>(null);
 
   useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
 
@@ -68,26 +63,10 @@ function Recording({ id }: { id: string }) {
     }
   }
 
-  const togglePlayback = async () => {
-    const player = audio.current;
-    if (!player) return;
-    if (player.paused) await player.play();
-    else player.pause();
-  };
-
-  if (state === "idle") return <button className="btn btn-primary min-h-12 px-5 text-sm" onClick={load}><span aria-hidden="true" className="mr-2 text-base">▶</span>Play recording</button>;
-  if (state === "loading") return <span className="inline-flex min-h-12 items-center gap-2 text-sm muted" role="status"><span className="animate-spin rounded-full border-2 border-stone-300 border-t-teal-700 w-4 h-4" />Loading recording…</span>;
-  if (state === "error") return <div><p className="text-sm text-rose-700">{err}</p><button className="btn btn-ghost min-h-11 mt-2" onClick={load}>Try again</button></div>;
-  return <div className="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 sm:p-4">
-    <audio ref={audio} autoPlay src={src} className="hidden" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)} />
-    <button type="button" onClick={() => { void togglePlayback(); }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-800 text-white shadow-sm hover:bg-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" aria-label={playing ? "Pause recording" : "Play recording"}>
-      {playing ? <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM15 5h4v14h-4z" /></svg> : <svg viewBox="0 0 24 24" className="h-5 w-5 translate-x-px" fill="currentColor" aria-hidden="true"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 6.7a1.6 1.6 0 0 1 0 2.8l-11 6.7c-.7.4-1.6-.1-1.6-.9V4.8Z" /></svg>}
-    </button>
-    <div className="min-w-0 flex-1">
-      <input type="range" min={0} max={duration || 0} step={0.1} value={Math.min(currentTime, duration || 0)} onChange={(e) => { const time = Number(e.target.value); if (audio.current) audio.current.currentTime = time; setCurrentTime(time); }} disabled={!duration} className="w-full accent-teal-800" aria-label="Recording position" />
-      <div className="flex justify-between text-[11px] muted tnum"><span>{dur(currentTime)}</span><span>{dur(duration)}</span></div>
-    </div>
-  </div>;
+  if (state === "idle") return <button className="text-xs font-semibold text-teal-700" onClick={load}>▶ Play recording</button>;
+  if (state === "loading") return <span className="text-xs muted">Loading recording…</span>;
+  if (state === "error") return <div><p className="text-xs text-rose-700">{err}</p><button className="text-xs font-semibold text-teal-700 mt-1" onClick={load}>Try again</button></div>;
+  return <audio controls autoPlay src={src} className="w-full h-9" />;
 }
 
 function CallCard({ l }: { l: any }) {
@@ -193,7 +172,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
   const [moreBusy, setMoreBusy] = useState(false);
 
   useEffect(() => {
-    request({ action: "detail", profile_id: id, call_pagination: { page: 1, limit: CALL_PAGE_SIZE } })
+    request({ action: "detail", profile_id: id, call_pagination: { page: 1, limit: 10 } })
       .then((j) => setState({ profile: j.profile, calls: j.call_logs || [], total: j.call_pagination.total_records, hasNext: j.call_pagination.has_next_page, page: 1, loading: false }))
       .catch((e) => setState({ calls: [], total: 0, hasNext: false, page: 1, loading: false, error: e.message }));
   }, [id, request]);
@@ -204,13 +183,12 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
     return () => document.removeEventListener("keydown", h);
   }, [onClose]);
 
-  const loadMoreCalls = async () => {
-    if (moreBusy || !state.hasNext) return;
+  const more = async () => {
     setMoreBusy(true);
     try {
       const page = state.page + 1;
-      const m = await request({ action: "detail", profile_id: id, call_pagination: { page, limit: CALL_PAGE_SIZE } });
-      setState((s) => ({ ...s, calls: [...s.calls, ...(m.call_logs || [])], total: m.call_pagination.total_records, hasNext: m.call_pagination.has_next_page, page }));
+      const m = await request({ action: "detail", profile_id: id, call_pagination: { page, limit: 10 } });
+      setState((s) => ({ ...s, calls: [...s.calls, ...(m.call_logs || [])], hasNext: m.call_pagination.has_next_page, page }));
     } catch (e: any) { setState((s) => ({ ...s, error: e.message })); }
     setMoreBusy(false);
   };
@@ -251,7 +229,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
             <section>
               <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-sm">Call history</h3><span className="text-xs muted">{nf(state.total)} calls</span></div>
               <div className="space-y-3">{state.calls.length ? state.calls.map((l) => <CallCard key={l.id} l={l} />) : <p className="text-sm muted">No calls linked to this profile.</p>}</div>
-              {state.hasNext && <button className="btn btn-ghost mt-4 w-full min-h-11" disabled={moreBusy} onClick={() => { void loadMoreCalls(); }}>{moreBusy ? "Loading calls…" : `Load ${Math.min(CALL_PAGE_SIZE, state.total - state.calls.length)} more calls · ${nf(state.total - state.calls.length)} remaining`}</button>}
+              {state.hasNext && <button className="btn btn-ghost mt-3 w-full" disabled={moreBusy} onClick={more}>Show more calls</button>}
             </section>
           </>)}
         </div>
