@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChartConfiguration } from "chart.js";
 import ChartCanvas from "@/components/ChartCanvas";
+import Pagination from "@/components/Pagination";
 import ProfileDrawer from "@/components/ProfileDrawer";
 import { dur, nf, pct } from "@/lib/format";
-import { inboundApi, type InboundOverview, type InboundPerson } from "@/lib/inbound";
+import { inboundApi, type InboundLeaderboard, type InboundOverview, type InboundPerson } from "@/lib/inbound";
 
 type Ranking = "calls" | "minutes" | "longest" | "recent";
 const RANKINGS: { key: Ranking; label: string; column: string }[] = [
@@ -29,6 +30,11 @@ export default function InsightsPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [ranking, setRanking] = useState<Ranking>("calls");
+  const [leaderPage, setLeaderPage] = useState(1);
+  const [leaderPageSize, setLeaderPageSize] = useState(20);
+  const [leaderData, setLeaderData] = useState<InboundLeaderboard | null>(null);
+  const [leaderLoading, setLeaderLoading] = useState(true);
+  const [leaderError, setLeaderError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const closeDrawer = useCallback(() => setSelected(null), []);
 
@@ -39,6 +45,14 @@ export default function InsightsPage() {
       .catch((e) => { if (active) { setError(e.message); setLoading(false); } });
     return () => { active = false; };
   }, [range]);
+  useEffect(() => {
+    let active = true;
+    setLeaderLoading(true);
+    inboundApi<InboundLeaderboard>({ action: "leaderboard", ranking, filters: range, pagination: { page: leaderPage, limit: leaderPageSize } })
+      .then((j) => { if (active) { setLeaderData(j); setLeaderError(""); setLeaderLoading(false); } })
+      .catch((e) => { if (active) { setLeaderError(e instanceof Error ? e.message : "Could not load callers"); setLeaderLoading(false); } });
+    return () => { active = false; };
+  }, [range, ranking, leaderPage, leaderPageSize]);
   const request = useCallback((payload: Record<string, unknown>) => inboundApi({ ...payload, filters: range }), [range]);
   const chart = useMemo(() => {
     if (!data) return null;
@@ -54,11 +68,11 @@ export default function InsightsPage() {
   }, [data]);
   const apply = () => {
     if (draft.start && draft.end && draft.end < draft.start) { setError("End date must be on or after start date."); return; }
-    setLoading(true); setRange({ ...draft });
+    setLoading(true); setLeaderPage(1); setRange({ ...draft });
   };
   const t = data?.totals;
   const busiest = data?.by_hour.length ? [...data.by_hour].sort((a, b) => b.calls - a.calls)[0] : null;
-  const leaders = data?.leaders[ranking] || [];
+  const leaders = leaderLoading ? [] : leaderData?.data || [];
   const maxScore = Math.max(1, ...leaders.map((p) => measure(p, ranking)));
   const activeRanking = RANKINGS.find((r) => r.key === ranking)!;
 
@@ -73,7 +87,7 @@ export default function InsightsPage() {
         <label>From<input type="date" className="field block mt-1 min-w-36" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
         <label>To<input type="date" className="field block mt-1 min-w-36" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
         <button className="btn btn-primary" onClick={apply}>Apply</button>
-        {(range.start || range.end) && <button className="btn btn-ghost" onClick={() => { setDraft({ start: "", end: "" }); setLoading(true); setRange({ start: "", end: "" }); }}>All time</button>}
+        {(range.start || range.end) && <button className="btn btn-ghost" onClick={() => { setDraft({ start: "", end: "" }); setLoading(true); setLeaderPage(1); setRange({ start: "", end: "" }); }}>All time</button>}
       </div>
     </section>
 
@@ -110,19 +124,23 @@ export default function InsightsPage() {
       <section className="panel overflow-hidden">
         <div className="px-6 pt-6"><h2 className="font-semibold text-base">Caller leaderboard</h2><p className="text-xs muted mt-1">Compare one measure at a time. Select a person to inspect their calls and recordings.</p></div>
         <div className="flex gap-1 px-4 sm:px-6 mt-5 border-b border-stone-200 overflow-x-auto" role="tablist" aria-label="Caller rankings">
-          {RANKINGS.map((r) => <button key={r.key} role="tab" aria-selected={ranking === r.key} onClick={() => setRanking(r.key)} className={`px-3 py-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${ranking === r.key ? "border-teal-700 text-teal-800" : "border-transparent text-stone-500 hover:text-stone-800"}`}>{r.label}</button>)}
+          {RANKINGS.map((r) => <button key={r.key} role="tab" aria-selected={ranking === r.key} onClick={() => { setRanking(r.key); setLeaderPage(1); }} className={`px-3 py-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${ranking === r.key ? "border-teal-700 text-teal-800" : "border-transparent text-stone-500 hover:text-stone-800"}`}>{r.label}</button>)}
         </div>
         <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[720px]"><thead><tr><th className="w-12">#</th><th>Person</th><th className="num">{activeRanking.column}</th><th>Also</th><th>Last call</th><th /></tr></thead><tbody>
           {leaders.map((p, i) => <tr key={p.profile_id} className="row-link" onClick={() => setSelected(p.profile_id)}>
-            <td className="text-xs muted tnum">{String(i + 1).padStart(2, "0")}</td>
+            <td className="text-xs muted tnum">{String(i + 1 + (leaderPage - 1) * leaderPageSize).padStart(2, "0")}</td>
             <td><div className="font-semibold text-sm">{p.name || "Name not provided"}</div><div className="text-[11px] muted mono">{p.phone_number || "No phone"}</div></td>
             <td className="num min-w-36"><div className="font-semibold text-sm">{score(p, ranking)}</div>{ranking !== "recent" && <div className="bar mt-2"><i style={{ width: `${pct(measure(p, ranking), maxScore)}%` }} /></div>}</td>
             <td className="text-xs muted">{context(p, ranking)}</td><td className="text-xs">{ist(p.last_call_at)}</td><td className="text-teal-700 text-xs font-semibold">View →</td>
           </tr>)}</tbody></table></div>
-        {!leaders.length && <p className="p-10 text-center text-sm muted">No calls in this period.</p>}
-        <div className="px-6 py-3 border-t border-stone-100 text-[11px] muted">Showing the top 10 callers · Non-duplicate inbound calls only</div>
+        {(leaderLoading || !leaders.length) && <p className="p-10 text-center text-sm muted">{leaderLoading ? "Loading callers…" : "No calls in this period."}</p>}
+        {leaderError && <p className="px-6 py-3 text-sm text-rose-700" role="alert">{leaderError}</p>}
+        <div className="px-6 py-4 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center gap-4 sm:justify-between">
+          <div className="flex items-center gap-2 text-xs muted"><label htmlFor="leader-page-size">Rows per page</label><select id="leader-page-size" className="field !py-1.5 !px-2" value={leaderPageSize} onChange={(e) => { setLeaderPage(1); setLeaderPageSize(Number(e.target.value)); }}><option value={20}>20</option><option value={50}>50</option><option value={100}>100</option></select><span>{leaderLoading ? "Loading…" : `Showing ${leaders.length ? (leaderPage - 1) * leaderPageSize + 1 : 0}–${Math.min(leaderPage * leaderPageSize, leaderData?.pagination.total_records || 0)} of ${nf(leaderData?.pagination.total_records || 0)} callers`}</span></div>
+          <Pagination page={leaderPage} totalPages={Math.max(1, leaderData?.pagination.total_pages || 1)} onChange={setLeaderPage} />
+        </div>
       </section>
     </> : null}
-    <ProfileDrawer id={selected} onClose={closeDrawer} request={request} tagsEnabled />
+    <ProfileDrawer id={selected} onClose={closeDrawer} request={request} />
   </div>;
 }
