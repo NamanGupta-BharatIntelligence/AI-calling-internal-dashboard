@@ -5,6 +5,7 @@ import { blank, date, dateTime, dur, fmt, hoursLabel, nf, pretty } from "@/lib/f
 import { SEGMENTS } from "@/lib/segments";
 import { BUCKET } from "@/lib/outcomes";
 import type { InboundTag } from "@/lib/inbound";
+import MetaLeadForms from "@/components/MetaLeadForms";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const WORKER_GROUPS: [string, string[]][] = [
@@ -45,6 +46,7 @@ function Recording({ id }: { id: string }) {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [src, setSrc] = useState("");
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -53,13 +55,14 @@ function Recording({ id }: { id: string }) {
   useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
 
   async function load() {
-    setState("loading"); setErr("");
+    setState("loading"); setErr(""); setNotice("");
     try {
       const r = await fetch(`/api/recording?call=${encodeURIComponent(id)}`);
       if (!r.ok) {
         const j = await r.json().catch(() => null);
         throw new Error(j?.error || `Recording could not be loaded (${r.status})`);
       }
+      if (r.headers.get("X-Recording-Cache") === "STORE_FAILED") setNotice("Playing from Sarvam, but the recording could not be saved to dashboard storage.");
       setSrc(URL.createObjectURL(await r.blob()));
       setState("ready");
     } catch (e) {
@@ -78,7 +81,7 @@ function Recording({ id }: { id: string }) {
   if (state === "idle") return <button className="btn btn-primary min-h-12 px-5 text-sm" onClick={load}><span aria-hidden="true" className="mr-2 text-base">▶</span>Play recording</button>;
   if (state === "loading") return <span className="inline-flex min-h-12 items-center gap-2 text-sm muted" role="status"><span className="animate-spin rounded-full border-2 border-stone-300 border-t-teal-700 w-4 h-4" />Loading recording…</span>;
   if (state === "error") return <div><p className="text-sm text-rose-700">{err}</p><button className="btn btn-ghost min-h-11 mt-2" onClick={load}>Try again</button></div>;
-  return <div className="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 sm:p-4">
+  return <div className="space-y-2">{notice && <p className="text-xs text-amber-700" role="status">{notice}</p>}<div className="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 sm:p-4">
     <audio ref={audio} autoPlay src={src} className="hidden" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)} />
     <button type="button" onClick={() => { void togglePlayback(); }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-800 text-white shadow-sm hover:bg-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" aria-label={playing ? "Pause recording" : "Play recording"}>
       {playing ? <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM15 5h4v14h-4z" /></svg> : <svg viewBox="0 0 24 24" className="h-5 w-5 translate-x-px" fill="currentColor" aria-hidden="true"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 6.7a1.6 1.6 0 0 1 0 2.8l-11 6.7c-.7.4-1.6-.1-1.6-.9V4.8Z" /></svg>}
@@ -87,17 +90,17 @@ function Recording({ id }: { id: string }) {
       <input type="range" min={0} max={duration || 0} step={0.1} value={Math.min(currentTime, duration || 0)} onChange={(e) => { const time = Number(e.target.value); if (audio.current) audio.current.currentTime = time; setCurrentTime(time); }} disabled={!duration} className="w-full accent-teal-800" aria-label="Recording position" />
       <div className="flex justify-between text-[11px] muted tnum"><span>{dur(currentTime)}</span><span>{dur(duration)}</span></div>
     </div>
-  </div>;
+  </div></div>;
 }
 
-function CallCard({ l }: { l: any }) {
+export function CallCard({ l }: { l: any }) {
   const c = l.connectivity_status || (["busy", "failed", "no_answer"].includes(l.call_status) ? l.call_status : "connected");
   const chip = c === "connected" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700";
   const ender = l.end_reason === "USER_ENDS" ? "Caller hung up" : l.end_reason === "AGENT_ENDS" ? "Agent ended" : l.end_reason;
   const bits = [l.direction, l.language_used && "Language: " + l.language_used, l.experiment_id && "Experiment: " + l.experiment_id, l.app_version && "Agent v" + l.app_version, l.num_messages != null && l.num_messages + " messages", l.data_quality && "Quality: " + l.data_quality].filter(Boolean);
   const oc = l.outcome, bucket = oc ? BUCKET[oc.bucket as keyof typeof BUCKET] : null;
   const cb = l.callback_of;   // set on an inbound call that answers an earlier outbound attempt
-  const cbText = cb ? ["Answers the outbound call on " + dateTime(cb.attempted_at), cb.experiment_id, cb.result && pretty(cb.result), hoursLabel(cb.hours_before) + " later"].filter(Boolean).join(" · ") : "";
+  const cbText = cb ? ["Earlier outbound call on " + dateTime(cb.attempted_at), cb.experiment_id, cb.result && pretty(cb.result), cb.hours_before != null && hoursLabel(cb.hours_before) + " later"].filter(Boolean).join(" · ") : "";
   return (
     <article className="border border-stone-200 rounded-lg p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -241,6 +244,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
               <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>
             </section>
             {tagsEnabled && <TagEditor profileId={id} tags={p.tags || []} request={request} onChange={updateTags} />}
+            {Array.isArray(p.meta_forms) && <section><h3 className="font-bold text-sm mb-3">Meta submissions by ad</h3><MetaLeadForms forms={p.meta_forms} /></section>}
             {p.last_call_summary && <section className="rounded-lg bg-teal-50 border border-teal-100 p-4"><div className="label text-teal-700">Latest call summary</div><p className="text-sm text-teal-950 mt-2 leading-relaxed">{p.last_call_summary}</p></section>}
             {known.length > 0 && <section><h3 className="font-bold text-sm mb-3">What we know</h3><div className="detail-row">{known.map(([k, v]) => (
               <div key={k} className="detail-cell"><div className="label">{pretty(k)}</div><div className="text-sm font-semibold text-stone-800 mt-1 break-words">{fmt(v)}</div>

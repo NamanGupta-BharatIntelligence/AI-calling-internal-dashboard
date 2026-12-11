@@ -1,7 +1,10 @@
 import { forward } from "@/lib/backend";
 
 const APP_ID = "wage-map-in-82625987-95c1";
-const ACTIONS = new Set(["overview", "leaderboard", "people", "detail", "tags", "create_tag", "add_tag", "remove_tag"]);
+const ACTIONS = new Set([
+  "overview", "leaderboard", "people", "detail", "tags", "create_tag", "add_tag", "remove_tag",
+  "calls_summary", "calls_page", "calls_trends", "call_detail",
+]);
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
