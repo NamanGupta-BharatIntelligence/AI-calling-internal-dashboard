@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChartConfiguration } from "chart.js";
 import ChartCanvas from "@/components/ChartCanvas";
+import CallExplorer from "@/components/CallExplorer";
 import Pagination from "@/components/Pagination";
 import ProfileDrawer from "@/components/ProfileDrawer";
 import { dur, nf, pct } from "@/lib/format";
@@ -24,6 +25,17 @@ const context = (p: InboundPerson, metric: Ranking) => metric === "calls" ? `${m
 const measure = (p: InboundPerson, metric: Ranking) => metric === "calls" ? p.calls : metric === "minutes" ? Number(p.talk_seconds) : metric === "longest" ? Number(p.best_duration || 0) : 0;
 
 export default function InsightsPage() {
+  const [view, setView] = useState<"inbound" | "outbound" | "trends">("inbound");
+  return <div className="space-y-5">
+    <nav className="flex gap-5 border-b border-stone-200" aria-label="Insights views">
+      {([["inbound", "Inbound"], ["outbound", "Outbound"], ["trends", "Inbound trends"]] as const).map(([key, label]) =>
+        <button type="button" key={key} onClick={() => setView(key)} aria-pressed={key === view} className={`border-b-2 px-2 pb-3 text-sm font-semibold ${key === view ? "border-teal-700 text-teal-800" : "border-transparent muted"}`}>{label}</button>)}
+    </nav>
+    {view === "trends" ? <InboundTrends /> : <CallExplorer key={view} direction={view} />}
+  </div>;
+}
+
+function InboundTrends() {
   const [draft, setDraft] = useState({ start: "", end: "" });
   const [range, setRange] = useState({ start: "", end: "" });
   const [data, setData] = useState<InboundOverview | null>(null);
@@ -47,7 +59,6 @@ export default function InsightsPage() {
   }, [range]);
   useEffect(() => {
     let active = true;
-    setLeaderLoading(true);
     inboundApi<InboundLeaderboard>({ action: "leaderboard", ranking, filters: range, pagination: { page: leaderPage, limit: leaderPageSize } })
       .then((j) => { if (active) { setLeaderData(j); setLeaderError(""); setLeaderLoading(false); } })
       .catch((e) => { if (active) { setLeaderError(e instanceof Error ? e.message : "Could not load callers"); setLeaderLoading(false); } });
@@ -68,7 +79,7 @@ export default function InsightsPage() {
   }, [data]);
   const apply = () => {
     if (draft.start && draft.end && draft.end < draft.start) { setError("End date must be on or after start date."); return; }
-    setLoading(true); setLeaderPage(1); setRange({ ...draft });
+    setLoading(true); setLeaderLoading(true); setLeaderPage(1); setRange({ ...draft });
   };
   const t = data?.totals;
   const busiest = data?.by_hour.length ? [...data.by_hour].sort((a, b) => b.calls - a.calls)[0] : null;
@@ -80,14 +91,13 @@ export default function InsightsPage() {
     <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
       <div className="max-w-2xl">
         <p className="label text-teal-700 uppercase tracking-[0.14em]">Inbound agent · all versions</p>
-        <h1 className="text-2xl font-semibold tracking-tight mt-2">How the calls are going</h1>
-        <p className="text-sm muted mt-2 leading-relaxed">A clear view of who calls, how often they return, and how much time they spend on the line.</p>
+        <h1 className="text-2xl font-semibold tracking-tight mt-2">Inbound trends</h1>
       </div>
       <div className="flex flex-wrap items-end gap-2 text-xs muted">
         <label>From<input type="date" className="field block mt-1 min-w-36" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
         <label>To<input type="date" className="field block mt-1 min-w-36" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
         <button className="btn btn-primary" onClick={apply}>Apply</button>
-        {(range.start || range.end) && <button className="btn btn-ghost" onClick={() => { setDraft({ start: "", end: "" }); setLoading(true); setLeaderPage(1); setRange({ start: "", end: "" }); }}>All time</button>}
+        {(range.start || range.end) && <button className="btn btn-ghost" onClick={() => { setDraft({ start: "", end: "" }); setLoading(true); setLeaderLoading(true); setLeaderPage(1); setRange({ start: "", end: "" }); }}>All time</button>}
       </div>
     </section>
 
@@ -111,8 +121,8 @@ export default function InsightsPage() {
       </section>
 
       <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)] gap-4">
-        <div className="panel p-6"><div className="mb-4"><h2 className="font-semibold text-base">Calls over time</h2><p className="text-xs muted mt-1">Daily inbound volume and connected calls</p></div><div className="[&_.chartbox]:h-72"><ChartCanvas config={chart} /></div></div>
-        <div className="panel p-6 flex flex-col"><h2 className="font-semibold text-base">Calling patterns</h2><p className="text-xs muted mt-1">A few useful signals from this period</p>
+        <div className="panel p-6"><div className="mb-4"><h2 className="font-semibold text-base">Daily calls</h2></div><div className="[&_.chartbox]:h-72"><ChartCanvas config={chart} /></div></div>
+        <div className="panel p-6 flex flex-col"><h2 className="font-semibold text-base">Calling patterns</h2>
           <div className="mt-6 divide-y divide-stone-100 flex-1">
             <div className="pb-5"><p className="label uppercase tracking-wider">Busiest hour</p><p className="text-2xl font-semibold tnum mt-2">{busiest ? `${String(busiest.hour).padStart(2, "0")}:00` : "—"} <span className="text-sm font-normal muted">IST</span></p><p className="text-xs muted mt-1">{busiest ? `${nf(busiest.calls)} calls` : "No calls yet"}</p></div>
             <div className="py-5"><p className="label uppercase tracking-wider">Connected</p><p className="text-2xl font-semibold tnum mt-2">{pct(t.connected, t.calls)}%</p><p className="text-xs muted mt-1">{nf(t.connected)} of {nf(t.calls)} inbound calls</p></div>
@@ -122,9 +132,9 @@ export default function InsightsPage() {
       </section>
 
       <section className="panel overflow-hidden">
-        <div className="px-6 pt-6"><h2 className="font-semibold text-base">Caller leaderboard</h2><p className="text-xs muted mt-1">Compare one measure at a time. Select a person to inspect their calls and recordings.</p></div>
+        <div className="px-6 pt-6"><h2 className="font-semibold text-base">Caller leaderboard</h2></div>
         <div className="flex gap-1 px-4 sm:px-6 mt-5 border-b border-stone-200 overflow-x-auto" role="tablist" aria-label="Caller rankings">
-          {RANKINGS.map((r) => <button key={r.key} role="tab" aria-selected={ranking === r.key} onClick={() => { setRanking(r.key); setLeaderPage(1); }} className={`px-3 py-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${ranking === r.key ? "border-teal-700 text-teal-800" : "border-transparent text-stone-500 hover:text-stone-800"}`}>{r.label}</button>)}
+          {RANKINGS.map((r) => <button key={r.key} role="tab" aria-selected={ranking === r.key} onClick={() => { if (ranking !== r.key || leaderPage !== 1) setLeaderLoading(true); setRanking(r.key); setLeaderPage(1); }} className={`px-3 py-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${ranking === r.key ? "border-teal-700 text-teal-800" : "border-transparent text-stone-500 hover:text-stone-800"}`}>{r.label}</button>)}
         </div>
         <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[720px]"><thead><tr><th className="w-12">#</th><th>Person</th><th className="num">{activeRanking.column}</th><th>Also</th><th>Last call</th><th /></tr></thead><tbody>
           {leaders.map((p, i) => <tr key={p.profile_id} className="row-link" onClick={() => setSelected(p.profile_id)}>
@@ -136,8 +146,8 @@ export default function InsightsPage() {
         {(leaderLoading || !leaders.length) && <p className="p-10 text-center text-sm muted">{leaderLoading ? "Loading callers…" : "No calls in this period."}</p>}
         {leaderError && <p className="px-6 py-3 text-sm text-rose-700" role="alert">{leaderError}</p>}
         <div className="px-6 py-4 border-t border-stone-100 flex flex-col sm:flex-row sm:items-center gap-4 sm:justify-between">
-          <div className="flex items-center gap-2 text-xs muted"><label htmlFor="leader-page-size">Rows per page</label><select id="leader-page-size" className="field !py-1.5 !px-2" value={leaderPageSize} onChange={(e) => { setLeaderPage(1); setLeaderPageSize(Number(e.target.value)); }}><option value={20}>20</option><option value={50}>50</option><option value={100}>100</option></select><span>{leaderLoading ? "Loading…" : `Showing ${leaders.length ? (leaderPage - 1) * leaderPageSize + 1 : 0}–${Math.min(leaderPage * leaderPageSize, leaderData?.pagination.total_records || 0)} of ${nf(leaderData?.pagination.total_records || 0)} callers`}</span></div>
-          <Pagination page={leaderPage} totalPages={Math.max(1, leaderData?.pagination.total_pages || 1)} onChange={setLeaderPage} />
+          <div className="flex items-center gap-2 text-xs muted"><label htmlFor="leader-page-size">Rows per page</label><select id="leader-page-size" className="field !py-1.5 !px-2" value={leaderPageSize} onChange={(e) => { setLeaderLoading(true); setLeaderPage(1); setLeaderPageSize(Number(e.target.value)); }}><option value={20}>20</option><option value={50}>50</option><option value={100}>100</option></select><span>{leaderLoading ? "Loading…" : `Showing ${leaders.length ? (leaderPage - 1) * leaderPageSize + 1 : 0}–${Math.min(leaderPage * leaderPageSize, leaderData?.pagination.total_records || 0)} of ${nf(leaderData?.pagination.total_records || 0)} callers`}</span></div>
+          <Pagination page={leaderPage} totalPages={Math.max(1, leaderData?.pagination.total_pages || 1)} onChange={(page) => { if (leaderPage !== page) { setLeaderLoading(true); setLeaderPage(page); } }} />
         </div>
       </section>
     </> : null}
