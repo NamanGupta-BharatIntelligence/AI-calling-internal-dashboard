@@ -5,6 +5,7 @@ export type InboundPerson = {
   name: string | null;
   phone_number: string | null;
   role: string;
+  profile_completed?: boolean | null;
   calls: number;
   connected: number;
   callbacks: number;

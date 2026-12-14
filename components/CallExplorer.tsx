@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChartConfiguration } from "chart.js";
+import CallerTypeSelect, { type CallerType } from "@/components/CallerTypeSelect";
 import ChartCanvas from "@/components/ChartCanvas";
+import DateRangeFilter, { type DateRange } from "@/components/DateRangeFilter";
 import MetaLeadForms, { MetaFormSummary } from "@/components/MetaLeadForms";
 import Pagination from "@/components/Pagination";
 import { CallCard } from "@/components/ProfileDrawer";
@@ -17,11 +19,9 @@ type ResultsView = "calls" | "ads" | "forms";
 type View = ResultsView | "trends";
 type Selection = { mode: "all" | "unknown" | "exact"; value: string };
 type AdSelection = { mode: "all" | "unnamed" | "unmatched" | "exact"; value: string };
-type Filters = { start: string; end: string; search: string; status: string; number: Selection; campaign: Selection; ad: AdSelection };
+type Filters = { start: string; end: string; search: string; status: string; callerType: CallerType; number: Selection; campaign: Selection; ad: AdSelection };
 
 const ALL = { mode: "all", value: "" } as const;
-const DATE_PRESETS = [{ label: "Today", days: 1 }, { label: "Last 7 days", days: 7 }, { label: "Last 30 days", days: 30 }, { label: "All time", days: 0 }];
-const IST_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 const RESULT_COLORS: Record<string, string> = {
   connected: "bg-emerald-50 text-emerald-800",
   busy: "bg-amber-50 text-amber-900",
@@ -42,24 +42,18 @@ const SHORT_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "num
 const FULL_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 const MONTH_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", month: "short", year: "numeric" });
 const INITIAL_SEARCH = { start: "", end: "", search: "" };
-const INITIAL: Filters = { ...INITIAL_SEARCH, status: "", number: ALL, campaign: ALL, ad: ALL };
+const INITIAL: Filters = { ...INITIAL_SEARCH, status: "", callerType: "", number: ALL, campaign: ALL, ad: ALL };
 const encode = (value: Selection | AdSelection) => value.mode === "exact" ? `exact:${value.value}` : value.mode;
 const decode = (value: string): Selection => value.startsWith("exact:") ? { mode: "exact", value: value.slice(6) }
   : value === "unknown" ? { mode: "unknown", value: "" } : ALL;
 const selectValue = (value: string | null): Selection => value === null ? { mode: "unknown", value: "" } : { mode: "exact", value };
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Could not load call insights";
 
-function dateRange(days: number) {
-  if (!days) return { start: "", end: "" };
-  const now = Date.now();
-  return { start: IST_DATE.format(now - (days - 1) * 86_400_000), end: IST_DATE.format(now) };
-}
-
 function payload(direction: Direction, filters: Filters) {
   return {
     direction,
     filters: {
-      start: filters.start, end: filters.end, search: filters.search, status: filters.status,
+      start: filters.start, end: filters.end, search: filters.search, status: filters.status, caller_type: filters.callerType,
       line_mode: filters.number.mode, number: filters.number.value,
       campaign_mode: filters.campaign.mode, campaign_id: filters.campaign.value,
       ad_mode: filters.ad.mode, ad_name: filters.ad.value,
@@ -70,7 +64,6 @@ function payload(direction: Direction, filters: Filters) {
 export default function CallExplorer({ direction }: { direction: Direction }) {
   const [draft, setDraft] = useState(INITIAL_SEARCH);
   const [filters, setFilters] = useState(INITIAL);
-  const [datePreset, setDatePreset] = useState<number | null>(0);
   const [view, setView] = useState<View>("calls");
   const [report, setReport] = useState<CallSummary | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -78,6 +71,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
   const [dateError, setDateError] = useState("");
   const [selectedCall, setSelectedCall] = useState<string | null>(null);
   const records = useRef<HTMLElement>(null);
+  const applyButton = useRef<HTMLButtonElement>(null);
   const inbound = direction === "inbound";
   const showingForms = view === "forms";
 
@@ -112,12 +106,16 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
     setView("forms");
   };
 
-  const applyDatePreset = (days: number) => {
-    const dates = dateRange(days);
+  const applyDatePreset = (dates: DateRange) => {
     setDraft({ ...draft, ...dates });
     setFilters({ ...filters, ...dates });
-    setDatePreset(days);
     setDateError("");
+  };
+
+  const changeDate = (field: "start" | "end", value: string) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+    setDateError("");
+    applyButton.current?.focus();
   };
 
   const totals = report?.totals;
@@ -130,7 +128,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
   ] : [];
   const activeCampaign = report?.campaigns.find((item) => item.campaign_id === filters.campaign.value);
   const otherFilters = filters.ad.mode !== "all" ||
-    (!showingForms && (filters.status || filters.number.mode !== "all" || filters.campaign.mode !== "all"));
+    (!showingForms && (filters.status || filters.callerType || filters.number.mode !== "all" || filters.campaign.mode !== "all"));
 
   return <div className="space-y-5">
     <section className="panel p-5 sm:p-6">
@@ -146,52 +144,54 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
         <button type="button" className={view === "ads" ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={view === "ads"} onClick={() => setView("ads")}>Meta ads</button>
         <button type="button" className={showingForms ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={showingForms} onClick={openForms}>Form responses</button>
       </div>
-      <form className="mt-5 flex flex-wrap items-end gap-3" onSubmit={(event) => {
+      <form className="mt-5 space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (draft.start && draft.end && draft.end < draft.start) {
           setDateError("End date must be on or after start date.");
           return;
         }
         setDateError("");
-        if (draft.start !== filters.start || draft.end !== filters.end) setDatePreset(draft.start || draft.end ? null : 0);
         setFilters({ ...filters, ...draft });
       }}>
-        <div role="group" aria-label="Date range (IST)" className="flex w-full flex-wrap items-center gap-1.5 text-xs">
-          {DATE_PRESETS.map(({ label, days }) => {
-            const active = datePreset === days;
-            return <button type="button" key={days} aria-pressed={active} onClick={() => applyDatePreset(days)}
-              className={`rounded-full border px-3 py-1.5 font-medium ${active ? "border-teal-200 bg-teal-50 text-teal-900" : "border-stone-200 text-stone-700 hover:border-stone-400"}`}>{label}</button>;
-          })}
+        <DateRangeFilter value={draft} applied={filters} onPreset={applyDatePreset} onChange={changeDate} error={dateError} />
+        <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <label className="min-w-0 text-xs muted">Person name or phone
+            <input type="search" enterKeyHint="go" maxLength={100} value={draft.search} className="field mt-1 block w-full"
+              onChange={(event) => setDraft({ ...draft, search: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (!event.repeat) event.currentTarget.form?.requestSubmit();
+              }} />
+          </label>
+          {!showingForms && <><CallerTypeSelect value={filters.callerType} onChange={(event) => setFilters({ ...filters, callerType: event.target.value as CallerType })} />
+          <label className="min-w-0 text-xs muted">Business number<select value={encode(filters.number)} className="field mt-1 block w-full" onChange={(event) => setFilters({ ...filters, number: decode(event.target.value), campaign: ALL })}>
+            <option value="all">All numbers</option>
+            {filters.number.mode !== "all" && !report?.numbers.some((row) => encode(selectValue(row.business_number)) === encode(filters.number)) &&
+              <option value={encode(filters.number)}>{lineLabel(filters.number.value)}</option>}
+            {report?.numbers.map((row) => <option key={encode(selectValue(row.business_number))} value={encode(selectValue(row.business_number))}>{[row.label, lineLabel(row.business_number)].filter(Boolean).join(" · ")}</option>)}
+          </select></label>
+          <label className="min-w-0 text-xs muted">Sarvam campaign<select value={encode(filters.campaign)} className="field mt-1 block w-full" onChange={(event) => setFilters({ ...filters, campaign: decode(event.target.value) })}>
+            <option value="all">All campaigns</option>
+            {filters.campaign.mode !== "all" && !report?.campaigns.some((row) => encode(selectValue(row.campaign_id)) === encode(filters.campaign)) &&
+              <option value={encode(filters.campaign)}>{campaignLabel(null, filters.campaign.value || null)}</option>}
+            {report?.campaigns.map((row) => <option key={encode(selectValue(row.campaign_id))} value={encode(selectValue(row.campaign_id))}>
+              {row.campaign_name || row.campaign_id || "No Sarvam campaign"}
+            </option>)}
+          </select></label>
+          <label className="min-w-0 text-xs muted">Call result<select className="field mt-1 block w-full" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value, campaign: ALL })}>
+            <option value="">All results</option><option value="connected">Connected</option><option value="busy">Busy</option><option value="no_answer">No answer</option><option value="failed">Failed</option>
+          </select></label></>}
         </div>
-        <label className="text-xs muted">From (IST)<input type="date" value={draft.start} className="field block mt-1" onChange={(event) => setDraft({ ...draft, start: event.target.value })} /></label>
-        <label className="text-xs muted">To<input type="date" value={draft.end} className="field block mt-1" onChange={(event) => setDraft({ ...draft, end: event.target.value })} /></label>
-        <label className="text-xs muted">Person name or phone<input type="search" maxLength={100} value={draft.search} className="field block mt-1 min-w-44" onChange={(event) => setDraft({ ...draft, search: event.target.value })} /></label>
-        <button className="btn btn-primary" type="submit">Apply</button>
-        {!showingForms && <><label className="text-xs muted">Business number<select value={encode(filters.number)} className="field block mt-1" onChange={(event) => setFilters({ ...filters, number: decode(event.target.value), campaign: ALL })}>
-          <option value="all">All numbers</option>
-          {filters.number.mode !== "all" && !report?.numbers.some((row) => encode(selectValue(row.business_number)) === encode(filters.number)) &&
-            <option value={encode(filters.number)}>{lineLabel(filters.number.value)}</option>}
-          {report?.numbers.map((row) => <option key={encode(selectValue(row.business_number))} value={encode(selectValue(row.business_number))}>{[row.label, lineLabel(row.business_number)].filter(Boolean).join(" · ")}</option>)}
-        </select></label>
-        <label className="text-xs muted">Sarvam campaign<select value={encode(filters.campaign)} className="field block mt-1 max-w-56" onChange={(event) => setFilters({ ...filters, campaign: decode(event.target.value) })}>
-          <option value="all">All campaigns</option>
-          {filters.campaign.mode !== "all" && !report?.campaigns.some((row) => encode(selectValue(row.campaign_id)) === encode(filters.campaign)) &&
-            <option value={encode(filters.campaign)}>{campaignLabel(null, filters.campaign.value || null)}</option>}
-          {report?.campaigns.map((row) => <option key={encode(selectValue(row.campaign_id))} value={encode(selectValue(row.campaign_id))}>
-            {row.campaign_name || row.campaign_id || "No Sarvam campaign"}
-          </option>)}
-        </select></label>
-        <label className="text-xs muted">Call result<select className="field block mt-1" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value, campaign: ALL })}>
-          <option value="">All results</option><option value="connected">Connected</option><option value="busy">Busy</option><option value="no_answer">No answer</option><option value="failed">Failed</option>
-        </select></label></>}
-        {(draft.start || draft.end || draft.search || filters.start || filters.end || filters.search || otherFilters) && <button className="btn btn-ghost" type="button" onClick={() => {
-          setDraft(INITIAL_SEARCH);
-          setFilters(showingForms ? { ...filters, ...INITIAL_SEARCH, ad: ALL } : INITIAL);
-          setDatePreset(0);
-          setDateError("");
-        }}>Reset filters</button>}
+        <div className="flex flex-wrap justify-end gap-2 border-t border-stone-100 pt-3">
+          {(draft.start || draft.end || draft.search || filters.start || filters.end || filters.search || otherFilters) && <button className="btn btn-ghost" type="button" onClick={() => {
+            setDraft(INITIAL_SEARCH);
+            setFilters(showingForms ? { ...filters, ...INITIAL_SEARCH, ad: ALL } : INITIAL);
+            setDateError("");
+          }}>Reset filters</button>}
+          <button ref={applyButton} className="btn btn-primary min-h-11 min-w-24" type="submit">Apply</button>
+        </div>
       </form>
-      {dateError && <p role="alert" className="text-sm text-rose-700 mt-3">{dateError}</p>}
     </section>
 
     {!showingForms && error && <p role="alert" className="panel p-4 text-sm text-rose-700">{error}</p>}
@@ -371,8 +371,11 @@ function OutboundTrends({ filters, refresh }: { filters: Filters; refresh: numbe
       },
       options: {
         maintainAspectRatio: false,
-        scales: { x: { stacked: true, grid: { display: false }, ticks: { maxTicksLimit: 12 } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } },
-        plugins: { legend: { position: "bottom" }, tooltip: { mode: "index", intersect: false } },
+        scales: {
+          x: { stacked: true, grid: { display: false }, ticks: { color: "#000", maxTicksLimit: 12 } },
+          y: { stacked: true, beginAtZero: true, ticks: { color: "#000", precision: 0 } },
+        },
+        plugins: { legend: { position: "bottom", labels: { color: "#000" } }, tooltip: { mode: "index", intersect: false } },
       },
     };
   }, [report]);
