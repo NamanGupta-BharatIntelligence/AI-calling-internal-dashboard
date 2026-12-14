@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import CallerTypeSelect, { type CallerType } from "@/components/CallerTypeSelect";
+import DateRangeFilter, { type DateRange } from "@/components/DateRangeFilter";
+import ProfileCompletionBadge from "@/components/ProfileCompletionBadge";
 import ProfileDrawer from "@/components/ProfileDrawer";
 import Pagination from "@/components/Pagination";
 import type { api } from "@/lib/api";
@@ -9,8 +12,9 @@ import { inboundApi, type InboundList, type InboundTag } from "@/lib/inbound";
 import { SEGMENTS } from "@/lib/segments";
 
 // Role filtering is paused with the worker/contractor/unknown status display.
-type Filters = { search: string; source: string; tag_id: string; gender: string; segment: string; callback: string; start: string; end: string };
-const EMPTY: Filters = { search: "", source: "all", tag_id: "", gender: "all", segment: "all", callback: "all", start: "", end: "" };
+type ProfileCompletion = "" | "complete" | "incomplete" | "unknown";
+type Filters = { search: string; caller_type: CallerType; profile_completion: ProfileCompletion; source: string; tag_id: string; gender: string; segment: string; callback: string; start: string; end: string };
+const EMPTY: Filters = { search: "", caller_type: "", profile_completion: "", source: "all", tag_id: "", gender: "all", segment: "all", callback: "all", start: "", end: "" };
 const ist = (v: string | null) => v ? new Date(v).toLocaleString("en-IN", {
   timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
 }) : "—";
@@ -42,11 +46,13 @@ export default function PeoplePage() {
   const [pageSize, setPageSize] = useState(20);
   const [data, setData] = useState<InboundList | null>(null);
   const [error, setError] = useState("");
+  const [dateError, setDateError] = useState("");
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [tick, setTick] = useState(0);
   const [tags, setTags] = useState<InboundTag[]>([]);
+  const applyButton = useRef<HTMLButtonElement>(null);
   const closeDrawer = useCallback(() => setSelected(null), []);
 
   useEffect(() => {
@@ -63,12 +69,22 @@ export default function PeoplePage() {
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load tags"); });
     return () => { active = false; };
   }, [tick]);
-  const request = useCallback((payload: Record<string, unknown>) => inboundApi({ ...payload, filters: { start: filters.start, end: filters.end } }) as ReturnType<typeof api>, [filters.start, filters.end]);
+  const request = useCallback((payload: Record<string, unknown>) => inboundApi({ ...payload, scope: "people", filters: { start: filters.start, end: filters.end } }) as ReturnType<typeof api>, [filters.start, filters.end]);
   const apply = (next = draft) => {
-    if (next.start && next.end && next.end < next.start) { setError("End date must be on or after start date."); return; }
+    if (next.start && next.end && next.end < next.start) { setDateError("End date must be on or after start date."); return; }
+    setDateError("");
     setLoading(true); setPage(1); setFilters({ ...next });
   };
-  const pick = (key: "source" | "tag_id" | "gender" | "segment" | "callback") => (e: React.ChangeEvent<HTMLSelectElement>) => {
+  const applyDatePreset = (range: DateRange) => {
+    setDraft((current) => ({ ...current, ...range }));
+    apply({ ...filters, ...range });
+  };
+  const changeDate = (field: keyof DateRange, value: string) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+    setDateError("");
+    applyButton.current?.focus();
+  };
+  const pick = (key: "caller_type" | "profile_completion" | "source" | "tag_id" | "gender" | "segment" | "callback") => (e: React.ChangeEvent<HTMLSelectElement>) => {
     const next = { ...draft, [key]: e.target.value }; setDraft(next); apply(next);
   };
   const exportCsv = async () => {
@@ -100,21 +116,26 @@ export default function PeoplePage() {
       <p className="text-xs muted">{nf(pg?.total_records || 0)} people · inbound callers and linked Meta leads</p>
     </section>
 
-    <section className="panel p-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-5 gap-3 items-end">
-        <label className="min-w-0"><span className="label block mb-1">Search</span><input className="field w-full text-sm" placeholder="Name or phone number" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} onKeyDown={(e) => e.key === "Enter" && apply()} /></label>
+    <form className="panel space-y-4 p-4" onSubmit={(event) => { event.preventDefault(); apply(); }}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 items-end">
+        <label className="min-w-0"><span className="label block mb-1">Search</span><input type="search" enterKeyHint="go" className="field w-full text-sm" placeholder="Name or phone number" value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} /></label>
+        <CallerTypeSelect value={draft.caller_type} onChange={pick("caller_type")} />
+        <label className="min-w-0"><span className="label mb-1 block">Profile completion</span><select className="field w-full text-sm" value={draft.profile_completion} onChange={pick("profile_completion")}>
+          <option value="">All profiles</option><option value="complete">Complete</option><option value="incomplete">Incomplete</option><option value="unknown">Not recorded</option>
+        </select></label>
         <label className="min-w-0"><span className="label block mb-1">Source</span><select className="field w-full text-sm" value={draft.source} onChange={pick("source")}><option value="all">All sources</option><option value="meta">Meta lead</option><option value="sarvam">Sarvam call</option><option value="meta_only">Meta only</option><option value="sarvam_only">Sarvam only</option><option value="both">Both</option></select></label>
         <label className="min-w-0"><span className="label block mb-1">Tag</span><select className="field w-full text-sm" value={draft.tag_id} onChange={pick("tag_id")}><option value="">All tags</option>{tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
         <label className="min-w-0"><span className="label block mb-1">Gender</span><select className="field w-full text-sm" value={draft.gender} onChange={pick("gender")}><option value="all">Any</option><option value="male">Male</option><option value="female">Female</option></select></label>
         {/* Type filter is hidden while role status is not shown. Backend filtering stays available. */}
         <label className="min-w-0"><span className="label block mb-1">Best call so far</span><select className="field w-full text-sm" value={draft.segment} onChange={pick("segment")}><option value="all">Any</option>{Object.entries(SEGMENTS).filter(([key]) => key !== "not_called").map(([key, segment]) => <option key={key} value={key}>{segment.label}</option>)}</select></label>
         <label className="min-w-0"><span className="label block mb-1">Callbacks</span><select className="field w-full text-sm" value={draft.callback} onChange={pick("callback")}><option value="all">Any</option><option value="called_back">Called back</option><option value="never">Never</option></select></label>
-        <label className="min-w-0"><span className="label block mb-1">From · IST</span><input type="date" className="field w-full text-sm" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
-        <label className="min-w-0"><span className="label block mb-1">To · IST</span><input type="date" className="field w-full text-sm" value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
-        <div><button className="btn btn-primary w-full" onClick={() => apply()}>Apply</button></div>
       </div>
-      {(draft.search || draft.source !== "all" || draft.tag_id || draft.gender !== "all" || draft.segment !== "all" || draft.callback !== "all" || draft.start || draft.end) && <button className="text-xs font-semibold text-teal-700 hover:underline mt-3" onClick={() => { setDraft(EMPTY); apply(EMPTY); }}>Reset filters</button>}
-    </section>
+      <DateRangeFilter value={draft} applied={filters} onPreset={applyDatePreset} onChange={changeDate} error={dateError} />
+      <div className="flex flex-wrap justify-end gap-2 border-t border-stone-100 pt-3">
+        {(draft.search || draft.caller_type || draft.profile_completion || draft.source !== "all" || draft.tag_id || draft.gender !== "all" || draft.segment !== "all" || draft.callback !== "all" || draft.start || draft.end || filters.start || filters.end) && <button className="btn btn-ghost" type="button" onClick={() => { setDraft(EMPTY); apply(EMPTY); }}>Reset filters</button>}
+        <button ref={applyButton} className="btn btn-primary min-h-11 min-w-24" type="submit">Apply</button>
+      </div>
+    </form>
 
     <section className="panel overflow-hidden">
       <div className="p-4 sm:px-5 border-b border-stone-100 flex flex-wrap items-center justify-between gap-3">
@@ -128,9 +149,10 @@ export default function PeoplePage() {
         </div>
       </div>
       {error && <div className="px-6 py-3 text-sm text-rose-700 bg-rose-50 border-b border-rose-100">{error}</div>}
-      <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[860px]"><thead><tr><th>Person</th><th>Best call</th><th className="num">Calls</th><th className="num">Time on calls</th><th>Last call</th><th /></tr></thead><tbody>
+      <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[960px]"><thead><tr><th>Person</th><th>Profile completion</th><th>Best call</th><th className="num">Calls</th><th className="num">Time on calls</th><th>Last call</th><th /></tr></thead><tbody>
         {rows.map((p) => { const segment = SEGMENTS[p.segment] || SEGMENTS.not_called; return <tr key={p.profile_id} className="row-link" onClick={() => setSelected(p.profile_id)}>
           <td className="!py-4"><div className="font-semibold text-sm"><SourceMarks person={p} />{p.name || "Name not provided"}</div>{/* Role badge hidden for now; p.role remains in the API response. */}<div className="text-[11px] muted mono mt-1">{p.phone_number || "No phone"}</div>{p.tags?.length > 0 && <div className="flex flex-wrap gap-1 mt-2">{p.tags.map((t) => <span key={t.id} className="chip bg-teal-50 text-teal-800">{t.name}</span>)}</div>}</td>
+          <td className="!py-4"><ProfileCompletionBadge value={p.profile_completed} /></td>
           <td className="!py-4"><span className={`chip ${segment.cls}`}>{segment.label}</span>{p.callbacks > 0 && <div className="text-[11px] text-sky-700 mt-1.5">Called back {nf(p.callbacks)} {p.callbacks === 1 ? "time" : "times"}</div>}</td>
           <td className="num !py-4"><div className="font-semibold text-sm">{nf(p.calls)}</div><div className="text-[11px] muted">{nf(p.connected)} connected</div></td>
           <td className="num !py-4"><div className="font-semibold text-sm">{(Number(p.talk_seconds) / 60).toFixed(1)} min</div><div className="text-[11px] muted">best {dur(p.best_duration)}</div></td>

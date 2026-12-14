@@ -26,7 +26,7 @@ const measure = (p: InboundPerson, metric: Ranking) => metric === "calls" ? p.ca
 
 export default function InsightsPage() {
   const [view, setView] = useState<"inbound" | "outbound" | "trends">("inbound");
-  return <div className="space-y-5">
+  return <div className="insights-content space-y-5">
     <nav className="flex gap-5 border-b border-stone-200" aria-label="Insights views">
       {([["inbound", "Inbound"], ["outbound", "Outbound"], ["trends", "Inbound trends"]] as const).map(([key, label]) =>
         <button type="button" key={key} onClick={() => setView(key)} aria-pressed={key === view} className={`border-b-2 px-2 pb-3 text-sm font-semibold ${key === view ? "border-teal-700 text-teal-800" : "border-transparent muted"}`}>{label}</button>)}
@@ -73,7 +73,11 @@ function InboundTrends() {
         { label: "Calls", data: data.by_day.map((d) => d.calls), backgroundColor: "#d6d3d1" },
         { label: "Connected", data: data.by_day.map((d) => d.connected), backgroundColor: "#0f766e" },
       ] },
-      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { x: { grid: { display: false } }, y: { beginAtZero: true } } },
+      options: {
+        maintainAspectRatio: false,
+        plugins: { legend: { position: "bottom", labels: { color: "#000" } } },
+        scales: { x: { grid: { display: false }, ticks: { color: "#000" } }, y: { beginAtZero: true, ticks: { color: "#000" } } },
+      },
     };
     return daily;
   }, [data]);

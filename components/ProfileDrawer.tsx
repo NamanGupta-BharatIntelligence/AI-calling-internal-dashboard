@@ -6,6 +6,8 @@ import { SEGMENTS } from "@/lib/segments";
 import { BUCKET } from "@/lib/outcomes";
 import type { InboundTag } from "@/lib/inbound";
 import MetaLeadForms from "@/components/MetaLeadForms";
+import ProfileAttribute from "@/components/ProfileAttribute";
+import ProfileCompletionBadge from "@/components/ProfileCompletionBadge";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const WORKER_GROUPS: [string, string[]][] = [
@@ -220,7 +222,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
 
   const p = state.profile, cs = p?.call_summary || {}, seg = SEGMENTS[cs.segment] || SEGMENTS.not_called;
   const meta = p?.attributes_meta || {};
-  const known = Object.entries(p?.attributes || {});
+  const known = Object.entries(p?.attributes || {}).filter(([key]) => key !== "profile_completed" || p?.profile_completed === undefined);
   const updateTags = (tags: InboundTag[]) => { setState((current) => ({ ...current, profile: { ...current.profile, tags } })); onTagsChange?.(); };
 
   return (
@@ -229,7 +231,9 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
       <aside className={`fixed z-40 top-0 right-0 h-full w-full max-w-3xl bg-white shadow-2xl overflow-y-auto drawer-in`}>
         <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-stone-200 p-5 flex justify-between items-start z-10">
           <div><p className="label">Profile</p><h2 className="text-xl font-semibold mt-1">{p ? p.name || "Name not provided" : "Profile"}</h2>
-            <p className="text-xs muted mt-1">{p ? `${p.phone_number || "No phone"} · Added ${date(p.created_at)}` : ""}</p>{/* Role status hidden for now; p.role still selects older survey fields. */}</div>
+            <p className="text-xs muted mt-1">{p ? `${p.phone_number || "No phone"} · Added ${date(p.created_at)}` : ""}</p>
+            {p?.profile_completed !== undefined && <div className="mt-2 flex items-center gap-2"><span className="label">Profile completion</span><ProfileCompletionBadge value={p.profile_completed} /></div>}
+          </div>
           <button className="btn btn-ghost" onClick={onClose} aria-label="Close">Close</button>
         </div>
         <div className="p-5 space-y-6">
@@ -247,8 +251,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
             {Array.isArray(p.meta_forms) && <section><h3 className="font-bold text-sm mb-3">Meta submissions by ad</h3><MetaLeadForms forms={p.meta_forms} /></section>}
             {p.last_call_summary && <section className="rounded-lg bg-teal-50 border border-teal-100 p-4"><div className="label text-teal-700">Latest call summary</div><p className="text-sm text-teal-950 mt-2 leading-relaxed">{p.last_call_summary}</p></section>}
             {known.length > 0 && <section><h3 className="font-bold text-sm mb-3">What we know</h3><div className="detail-row">{known.map(([k, v]) => (
-              <div key={k} className="detail-cell"><div className="label">{pretty(k)}</div><div className="text-sm font-semibold text-stone-800 mt-1 break-words">{fmt(v)}</div>
-                <div className="text-[10px] text-stone-400 mt-1">{meta[k] ? `${meta[k].experiment || "import"} · ${date(meta[k].at)}` : "from import"}</div></div>))}</div></section>}
+              <ProfileAttribute key={k} name={k} value={v} source={meta[k]} />))}</div></section>}
             {p.specific_details && (p.role === "contractor"
               ? <Section title="Contractor information (older survey)" fields={CONTRACTOR_KEYS.map((k) => [k, p.specific_details[k]])} />
               : WORKER_GROUPS.map(([t, keys]) => <Section key={t} title={t + " (older survey)"} fields={keys.map((k) => [k, p.specific_details[k]])} hideEmpty />))}
