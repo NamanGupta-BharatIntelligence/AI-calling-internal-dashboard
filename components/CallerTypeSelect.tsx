@@ -1,6 +1,7 @@
 import type { ChangeEventHandler } from "react";
+import type { PeopleCallerBucket } from "@/lib/inbound";
 
-export type CallerType = "" | "employer" | "employee";
+export type CallerType = "" | PeopleCallerBucket;
 
 export default function CallerTypeSelect({ value, onChange }: {
   value: CallerType;
@@ -12,6 +13,8 @@ export default function CallerTypeSelect({ value, onChange }: {
       <option value="">All callers</option>
       <option value="employer">Employers</option>
       <option value="employee">Employees / job seekers</option>
+      <option value="ustad">Ustads</option>
+      <option value="unknown">Unknown</option>
     </select>
   </label>;
 }

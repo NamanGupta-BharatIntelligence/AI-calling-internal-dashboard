@@ -15,8 +15,8 @@ export function MetaFormSummary({ summary, selected, onSelect }: {
   const hasBreakdowns = FORM_FIELDS.some(({ key }) => summary.answer_breakdowns[key]);
   return <section className="border-b border-stone-200 bg-stone-50/70 px-5 py-5">
     <h3 className="font-semibold">Answer breakdown</h3>
-    <p className="mt-1 text-sm muted">{nf(total)} submissions · {nf(summary.linked_people)} linked profiles</p>
-    {hasBreakdowns && <p className="mt-2 text-xs muted">Select an answer to filter.</p>}
+    <p className="mt-1 text-sm font-bold text-black">{nf(total)} submissions · {nf(summary.linked_people)} linked profiles</p>
+    {hasBreakdowns && <p className="mt-2 text-xs muted">Select an answer to filter the responses.</p>}
     {hasBreakdowns && <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {FORM_FIELDS.map(({ key, label }) => {
         const field = summary.answer_breakdowns[key];
@@ -35,7 +35,7 @@ export function MetaFormSummary({ summary, selected, onSelect }: {
                   className={`block w-full rounded-md px-2 py-2 text-left ${active ? "bg-teal-50 ring-1 ring-teal-600" : "hover:bg-stone-50"}`}>
                   <span className="flex items-start justify-between gap-2 text-xs">
                     <span className="break-words min-w-0">{label}</span>
-                    <span className="tnum shrink-0 muted">{nf(answer.submissions)} · {share}%</span>
+                    <span className="tnum shrink-0 font-bold text-black">{nf(answer.submissions)} · {share}%</span>
                   </span>
                   <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-stone-100" aria-hidden="true">
                     <span className="block h-full rounded-full bg-teal-600" style={{ width: `${share}%` }} />

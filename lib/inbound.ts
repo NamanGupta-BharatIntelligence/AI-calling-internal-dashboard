@@ -1,10 +1,14 @@
 export type InboundTag = { id: string; name: string; people_count?: number };
+export type PeopleCallerType = "employer" | "employee" | "ustad";
+export type PeopleCallerBucket = PeopleCallerType | "unknown";
+export const PEOPLE_CALLER_LABELS: Record<PeopleCallerBucket, string> = { employer: "Employer", employee: "Employee", ustad: "Ustad", unknown: "Unknown" };
 
 export type InboundPerson = {
   profile_id: string;
   name: string | null;
   phone_number: string | null;
   role: string;
+  caller_type?: PeopleCallerBucket | null;
   profile_completed?: boolean | null;
   calls: number;
   connected: number;
@@ -34,6 +38,7 @@ export type InboundLeaderboard = {
 
 export type InboundList = {
   data: InboundPerson[];
+  inbound_callers?: Record<PeopleCallerBucket, number>;
   pagination: { page: number; limit: number; total_records: number; total_pages: number; has_next_page: boolean };
 };
 

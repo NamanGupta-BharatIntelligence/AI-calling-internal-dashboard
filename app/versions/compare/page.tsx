@@ -3,6 +3,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { diffLines, diffWords } from "diff";
+import FilterStatus, { submitFiltersOnEnter, useAutoApplyFilters } from "@/components/FilterStatus";
 import { api } from "@/lib/api";
 import { dateTime, nf, pct } from "@/lib/format";
 import { BUCKET, connected, previousVersion, useOutcomes, verdict, type BucketKey } from "@/lib/outcomes";
@@ -70,6 +71,7 @@ function Compare() {
   const [loaded, setLoaded] = useState<{ key: string; a?: Prompt; b?: Prompt; error?: string } | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [open, setOpen] = useState<Set<number>>(new Set());
+  const [selection, setSelection] = useState<{ base: string; before: string; after: string } | null>(null);
   const oc = useOutcomes("all");
 
   useEffect(() => {
@@ -86,6 +88,9 @@ function Compare() {
   const b = sp.get("b") && ids.includes(sp.get("b")!) ? sp.get("b")! : pair ? pair[1] : ids.includes("worker_v3") ? "worker_v3" : ids[1] ?? ids[0];
   const nameOf = (id: string) => agents.find((x) => x.experiment_id === id)?.agent_name || id;
   const key = `${a}|${b}`;
+  const draft = selection?.base === key ? selection : { base: key, before: a, after: b };
+  const pending = draft.before !== a || draft.after !== b;
+  const filterForm = useAutoApplyFilters(draft, pending);
 
   useEffect(() => {
     if (!a || !b) return;
@@ -147,11 +152,21 @@ function Compare() {
         <p className="text-sm muted mt-1.5 max-w-2xl leading-relaxed">What changed between two agent prompts, next to how each version performed on profile data. Different versions also reached different people, so read results as a lead, not proof.</p>
       </section>
 
-      <section className="flex flex-wrap items-end gap-3">
-        <label><span className="label block mb-1">Before</span><select className="field min-w-52" value={a} onChange={(e) => go(e.target.value, b)}>{opts}</select></label>
-        <button className="btn btn-ghost" onClick={() => go(b, a)} aria-label="Swap">⇄ Swap</button>
-        <label><span className="label block mb-1">After</span><select className="field min-w-52" value={b} onChange={(e) => go(a, e.target.value)}>{opts}</select></label>
-      </section>
+      <form ref={filterForm} className="space-y-3" onKeyDown={submitFiltersOnEnter}
+        onSubmit={(event) => { event.preventDefault(); if (pending) go(draft.before, draft.after); }}>
+        <div className="flex flex-wrap items-end gap-3">
+          <label><span className="label block mb-1">Before</span><select className="field min-w-52" value={draft.before}
+            onChange={(event) => setSelection({ ...draft, before: event.target.value })}>{opts}</select></label>
+          <button type="button" className="btn btn-ghost" onClick={() => setSelection({ ...draft, before: draft.after, after: draft.before })} aria-label="Swap">⇄ Swap</button>
+          <label><span className="label block mb-1">After</span><select className="field min-w-52" value={draft.after}
+            onChange={(event) => setSelection({ ...draft, after: event.target.value })}>{opts}</select></label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterStatus applied={[`Before · ${nameOf(a)}`, `After · ${nameOf(b)}`]} pending={pending}
+            applying={loaded?.key !== key} />
+          <button type="submit" className="btn btn-primary">Apply</button>
+        </div>
+      </form>
 
       {A && B && (
         <section className="panel overflow-hidden">

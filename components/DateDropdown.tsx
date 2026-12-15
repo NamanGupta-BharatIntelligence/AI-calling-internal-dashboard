@@ -55,7 +55,7 @@ export default function DateDropdown({ label, placeholder, value, getToday, onCh
       <span id={`${id}-value`} className={value ? "" : "muted"}>{value ? DATE_LABEL.format(new Date(`${value}T00:00:00Z`)) : placeholder}</span>
       <span aria-hidden="true" className={`size-2 shrink-0 border-b border-r border-stone-500 ${period ? "-rotate-[135deg]" : "rotate-45"}`} />
     </button>
-    {period && <div id={`${id}-options`} role="group" aria-labelledby={`${id}-label`} className={`absolute z-20 mt-1 w-60 max-w-[calc(100vw-4rem)] space-y-3 rounded-lg border border-stone-200 bg-white p-3 shadow-lg ${alignEnd ? "right-0" : "left-0"}`}>
+    {period && <div id={`${id}-options`} data-date-options role="group" aria-labelledby={`${id}-label`} className={`absolute z-20 mt-1 w-60 max-w-[calc(100vw-4rem)] space-y-3 rounded-lg border border-stone-200 bg-white p-3 shadow-lg ${alignEnd ? "right-0" : "left-0"}`}>
       <div className="grid grid-cols-[minmax(0,1fr)_5rem] gap-2">
         <label className="text-xs muted">Month
           <select className="field mt-1 block w-full" value={period.month} onChange={(event) => setPeriod({ ...period, month: event.target.value })}>
