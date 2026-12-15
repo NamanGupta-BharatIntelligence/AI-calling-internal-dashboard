@@ -169,6 +169,32 @@ export default function ProfileDrawer({ id, onClose, request = api, tagsEnabled 
 function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compactDetails, onProfileChange }: { id: string; onClose: () => void; request: typeof api; tagsEnabled: boolean; matchingEnabled: boolean; compactDetails: boolean; onProfileChange?: () => void }) {
   const [state, setState] = useState<{ profile?: any; calls: any[]; total: number; hasNext: boolean; page: number; error?: string; loading: boolean }>({ calls: [], total: 0, hasNext: false, page: 1, loading: true });
   const [moreBusy, setMoreBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState("");
+
+  const downloadProfile = async () => {
+    setExportBusy(true);
+    setExportError("");
+    try {
+      const response = await fetch(`/api/profile-export?profile=${encodeURIComponent(id)}`);
+      if (!response.ok || response.headers.get("Content-Type") !== "application/zip") {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "Could not download the profile ZIP. Please try again.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `profile-${id}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Could not download the profile ZIP.");
+    } finally {
+      setExportBusy(false);
+    }
+  };
 
   useEffect(() => {
     request({ action: "detail", profile_id: id, call_pagination: { page: 1, limit: CALL_PAGE_SIZE } })
@@ -217,16 +243,22 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
     <>
       <div className="fixed inset-0 bg-stone-950/30 z-30" onClick={onClose} />
       <aside className={`fixed z-40 top-0 right-0 h-full w-full max-w-3xl bg-white shadow-2xl overflow-y-auto drawer-in`}>
-        <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-stone-200 p-5 flex justify-between items-start z-10">
+        <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-stone-200 p-5 flex flex-wrap gap-3 justify-between items-start z-10">
           <div><p className="label">Profile</p><h2 className="text-xl font-semibold mt-1">{p ? p.name || "Name not provided" : "Profile"}</h2>
             <p className="text-xs muted mt-1">{p ? `${p.phone_number || "No phone"} · Added ${date(p.created_at)}` : ""}</p>
             {p?.profile_completed !== undefined && <div className="mt-2 flex items-center gap-2"><span className="label">Profile completion</span><ProfileCompletionBadge value={p.profile_completed} /></div>}
           </div>
-          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">Close</button>
+          <div className="flex flex-wrap gap-2">
+            {p && <button type="button" className="btn btn-ghost" disabled={exportBusy} onClick={() => { void downloadProfile(); }}>
+              {exportBusy ? "Preparing ZIP…" : "Download ZIP"}
+            </button>}
+            <button className="btn btn-ghost" onClick={onClose} aria-label="Close">Close</button>
+          </div>
         </div>
         <div className="p-5 space-y-6">
           {state.loading && <p className="text-sm muted">Loading profile and call history…</p>}
           {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
+          {exportError && <p role="alert" className="text-sm text-rose-600">{exportError}</p>}
           {p && (<>
             <section className="grid grid-cols-2 md:grid-cols-5 gap-3">
               <div className="detail-cell"><div className="label">Best call so far</div><div className="mt-2"><span className={`chip ${seg.cls}`}>{seg.label}</span></div></div>
