@@ -5,9 +5,10 @@
   --surface: #ffffff;
   --line: #e7e5e4;
   --ink: #1c1917;
-  --muted: #78716c;
   --accent: #0f766e;
 }
+
+:root, .insights-content :is(dialog, .drawer-in) { --muted: #78716c; }
 
 @theme inline {
   --font-sans: var(--font-geist-sans), system-ui, sans-serif;
@@ -35,7 +36,8 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 .muted { color: var(--muted); }
 .label { font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: .02em; }
 .insights-content { --muted: #000; color: #000; }
-.insights-content :is(.btn-ghost, .text-stone-400, .text-stone-500, .text-stone-600, .text-stone-700, .text-stone-800, .text-stone-900) { color: #000; }
+.insights-content .drawer-in { color: var(--ink); }
+.insights-content :is(.btn-ghost, .text-stone-400, .text-stone-500, .text-stone-600, .text-stone-700, .text-stone-800, .text-stone-900):not(dialog, dialog *, .drawer-in, .drawer-in *) { color: #000; }
 .num, .tnum { font-variant-numeric: tabular-nums; }
 .mono { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12px; }
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }

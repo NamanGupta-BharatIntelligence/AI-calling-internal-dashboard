@@ -8,6 +8,7 @@ import type { InboundTag } from "@/lib/inbound";
 import MetaLeadForms from "@/components/MetaLeadForms";
 import ProfileAttribute from "@/components/ProfileAttribute";
 import ProfileCompletionBadge from "@/components/ProfileCompletionBadge";
+import ProfileMatching from "@/components/ProfileMatching";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const WORKER_GROUPS: [string, string[]][] = [
@@ -17,7 +18,26 @@ const WORKER_GROUPS: [string, string[]][] = [
   ["Availability & preferences", ["days_worked_last_7", "days_looked_no_work_last_7", "employers_last_30d", "work_kinds_last_30d", "highest_known_day_rate_inr", "highest_rate_work_and_place", "barriers_to_better_work", "would_switch_for_100_more", "lowest_day_rate_accepted_inr", "max_travel_min_each_way", "willing_to_relocate", "advance_or_loan_taken"]],
 ];
 const CONTRACTOR_KEYS = ["company_or_agency_name", "organization_name", "sectors_active", "total_workers_managed", "total_workers", "base_location", "primary_location", "work_types"];
+const PROFILE_BASICS = [
+  ["Gender", ["gender"]],
+  ["Age", ["age", "age_band"]],
+  ["Location", ["home_village", "home_village_district", "city", "location", "base_location", "primary_location"]],
+  ["Work", ["work_wanted", "work_type", "work_types", "sector", "sectors_active"]],
+  ["Skills", ["skills", "skills_list"]],
+  ["Experience", ["years_paid_work", "experience"]],
+  ["Work mode", ["work_mode"]],
+  ["Availability", ["availability_date", "available_from", "availability", "start_date_or_urgency"]],
+] as const;
 const CALL_PAGE_SIZE = 20;
+
+function isBasicValue(value: unknown): boolean {
+  if (typeof value === "string") {
+    const cleaned = value.trim();
+    return cleaned !== "" && !cleaned.startsWith("{") && !cleaned.startsWith("[");
+  }
+  if (Array.isArray(value)) return value.length > 0 && value.every((item) => typeof item === "string" && isBasicValue(item));
+  return typeof value === "number" && Number.isFinite(value);
+}
 
 function Section({ title, fields, hideEmpty }: { title: string; fields: [string, unknown][]; hideEmpty?: boolean }) {
   const cells = fields.filter(([, v]) => !blank(v));
@@ -132,68 +152,21 @@ export function CallCard({ l }: { l: any }) {
   );
 }
 
-function TagEditor({ profileId, tags, request, onChange }: { profileId: string; tags: InboundTag[]; request: typeof api; onChange: (tags: InboundTag[]) => void }) {
-  const [catalog, setCatalog] = useState<InboundTag[]>([]);
-  const [name, setName] = useState("");
-  const [choice, setChoice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    request({ action: "tags" }).then((j) => { if (active) setCatalog(j.tags || []); })
-      .catch((e) => { if (active) setError(e.message); });
-    return () => { active = false; };
-  }, [request]);
-
-  const add = async (tagId: string) => {
-    setBusy(true); setError("");
-    try {
-      const result = await request({ action: "add_tag", profile_id: profileId, tag_id: tagId });
-      onChange(result.tags || []); setChoice("");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not add tag"); }
-    setBusy(false);
-  };
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setBusy(true); setError("");
-    try {
-      const result = await request({ action: "create_tag", name: name.trim() });
-      const tag = result.tag as InboundTag;
-      setCatalog((current) => current.some((t) => t.id === tag.id) ? current : [...current, tag].sort((a, b) => a.name.localeCompare(b.name)));
-      const updated = await request({ action: "add_tag", profile_id: profileId, tag_id: tag.id });
-      onChange(updated.tags || []); setName("");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not create tag"); }
-    setBusy(false);
-  };
-  const remove = async (tagId: string) => {
-    setBusy(true); setError("");
-    try {
-      const result = await request({ action: "remove_tag", profile_id: profileId, tag_id: tagId });
-      onChange(result.tags || []);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not remove tag"); }
-    setBusy(false);
-  };
-  const available = catalog.filter((tag) => !tags.some((assigned) => assigned.id === tag.id));
-
+function ProfileTags({ tags }: { tags: InboundTag[] }) {
   return <section className="rounded-lg border border-stone-200 p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-sm">Tags</h3><span className="text-xs muted">Organize this person for the dashboard</span></div>
-    <div className="flex flex-wrap gap-2 mt-3">{tags.length ? tags.map((tag) => <span key={tag.id} className="inline-flex items-center gap-1.5 rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-800">{tag.name}<button type="button" disabled={busy} onClick={() => remove(tag.id)} className="text-teal-600 hover:text-rose-700 disabled:opacity-50" aria-label={`Remove ${tag.name} tag`}>×</button></span>) : <p className="text-xs muted">No tags yet.</p>}</div>
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-      <label><span className="label block mb-1">Add an existing tag</span><select className="field w-full" disabled={busy || !available.length} value={choice} onChange={(e) => { const id = e.target.value; setChoice(id); if (id) void add(id); }}><option value="">{available.length ? "Choose a tag" : "No other tags"}</option>{available.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}</select></label>
-      <form onSubmit={create}><label className="label block mb-1" htmlFor={`new-tag-${profileId}`}>Create a new tag</label><div className="flex gap-2"><input id={`new-tag-${profileId}`} className="field min-w-0 flex-1" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Follow up" /><button className="btn btn-primary" disabled={busy || !name.trim()}>Add</button></div></form>
+    <h3 className="font-bold text-sm">Tags</h3>
+    <div className="mt-2 flex flex-wrap gap-2">
+      {tags.length ? tags.map((tag) => <span key={tag.id} className="rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-800">{tag.name}</span>) : <p className="text-xs muted">No tags yet.</p>}
     </div>
-    {error && <p className="text-xs text-rose-700 mt-2" role="alert">{error}</p>}
   </section>;
 }
 
 // Unmounted entirely when closed; keyed by id so each profile starts from a clean state.
-export default function ProfileDrawer({ id, onClose, request = api, tagsEnabled = false, onTagsChange }: { id: string | null; onClose: () => void; request?: typeof api; tagsEnabled?: boolean; onTagsChange?: () => void }) {
-  return id ? <DrawerBody key={id} id={id} onClose={onClose} request={request} tagsEnabled={tagsEnabled} onTagsChange={onTagsChange} /> : null;
+export default function ProfileDrawer({ id, onClose, request = api, tagsEnabled = false, matchingEnabled = false, compactDetails = false, onProfileChange }: { id: string | null; onClose: () => void; request?: typeof api; tagsEnabled?: boolean; matchingEnabled?: boolean; compactDetails?: boolean; onProfileChange?: () => void }) {
+  return id ? <DrawerBody key={id} id={id} onClose={onClose} request={request} tagsEnabled={tagsEnabled} matchingEnabled={matchingEnabled} compactDetails={compactDetails} onProfileChange={onProfileChange} /> : null;
 }
 
-function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: string; onClose: () => void; request: typeof api; tagsEnabled: boolean; onTagsChange?: () => void }) {
+function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compactDetails, onProfileChange }: { id: string; onClose: () => void; request: typeof api; tagsEnabled: boolean; matchingEnabled: boolean; compactDetails: boolean; onProfileChange?: () => void }) {
   const [state, setState] = useState<{ profile?: any; calls: any[]; total: number; hasNext: boolean; page: number; error?: string; loading: boolean }>({ calls: [], total: 0, hasNext: false, page: 1, loading: true });
   const [moreBusy, setMoreBusy] = useState(false);
 
@@ -223,7 +196,22 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
   const p = state.profile, cs = p?.call_summary || {}, seg = SEGMENTS[cs.segment] || SEGMENTS.not_called;
   const meta = p?.attributes_meta || {};
   const known = Object.entries(p?.attributes || {}).filter(([key]) => key !== "profile_completed" || p?.profile_completed === undefined);
-  const updateTags = (tags: InboundTag[]) => { setState((current) => ({ ...current, profile: { ...current.profile, tags } })); onTagsChange?.(); };
+  const forms = Array.isArray(p?.meta_forms) ? p.meta_forms : null;
+  const specific = p?.specific_details;
+  const basicFields = compactDetails ? PROFILE_BASICS.map(([label, keys]): [string, unknown] => [
+    label, [p?.attributes, specific, p?.source_attributes]
+      .flatMap((record) => keys.map((key) => record?.[key]))
+      .find(isBasicValue),
+  ]) : [];
+  const formDetails = forms && <section><h3 className="mb-3 text-sm font-bold">Meta submissions by ad</h3><MetaLeadForms forms={forms} /></section>;
+  const surveyGroups = p?.role === "contractor" ? [["Contractor information", CONTRACTOR_KEYS]] as const : WORKER_GROUPS;
+  const surveyDetails = specific ? surveyGroups.map(([title, keys]) => ({ title, fields: keys.map((key): [string, unknown] => [key, specific[key]]) })) : [];
+  const hasMoreDetails = Boolean(forms?.length || known.length || surveyDetails.some(({ fields }) => fields.some(([, value]) => !blank(value))));
+  const profileDetails = <>
+    {known.length > 0 && <section><h3 className="mb-3 text-sm font-bold">What we know</h3><div className="detail-row">{known.map(([key, value]) => (
+      <ProfileAttribute key={key} name={key} value={value} source={meta[key]} />))}</div></section>}
+    {surveyDetails.map(({ title, fields }) => <Section key={title} title={`${title} (older survey)`} fields={fields} hideEmpty={compactDetails || p.role !== "contractor"} />)}
+  </>;
 
   return (
     <>
@@ -247,14 +235,20 @@ function DrawerBody({ id, onClose, request, tagsEnabled, onTagsChange }: { id: s
               <div className="detail-cell"><div className="label">Best call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
               <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>
             </section>
-            {tagsEnabled && <TagEditor profileId={id} tags={p.tags || []} request={request} onChange={updateTags} />}
-            {Array.isArray(p.meta_forms) && <section><h3 className="font-bold text-sm mb-3">Meta submissions by ad</h3><MetaLeadForms forms={p.meta_forms} /></section>}
+            {matchingEnabled && <ProfileMatching profileId={id} profile={p} request={request} onChange={onProfileChange} />}
+            {tagsEnabled && <ProfileTags tags={p.tags || []} />}
+            {!compactDetails && formDetails}
             {p.last_call_summary && <section className="rounded-lg bg-teal-50 border border-teal-100 p-4"><div className="label text-teal-700">Latest call summary</div><p className="text-sm text-teal-950 mt-2 leading-relaxed">{p.last_call_summary}</p></section>}
-            {known.length > 0 && <section><h3 className="font-bold text-sm mb-3">What we know</h3><div className="detail-row">{known.map(([k, v]) => (
-              <ProfileAttribute key={k} name={k} value={v} source={meta[k]} />))}</div></section>}
-            {p.specific_details && (p.role === "contractor"
-              ? <Section title="Contractor information (older survey)" fields={CONTRACTOR_KEYS.map((k) => [k, p.specific_details[k]])} />
-              : WORKER_GROUPS.map(([t, keys]) => <Section key={t} title={t + " (older survey)"} fields={keys.map((k) => [k, p.specific_details[k]])} hideEmpty />))}
+            {compactDetails && <Section title="Basic information" fields={basicFields} hideEmpty />}
+            {compactDetails ? hasMoreDetails && <details className="group rounded-lg border border-stone-200">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-4 text-sm font-semibold hover:bg-stone-50 [&::-webkit-details-marker]:hidden">
+                More profile details <span className="text-xs muted group-open:rotate-180" aria-hidden="true">▾</span>
+              </summary>
+              <div className="space-y-5 border-t border-stone-200 p-4">
+                {forms && forms.length > 0 && formDetails}
+                {profileDetails}
+              </div>
+            </details> : profileDetails}
             <section>
               <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-sm">Call history</h3><span className="text-xs muted">{nf(state.total)} calls</span></div>
               <div className="space-y-3">{state.calls.length ? state.calls.map((l) => <CallCard key={l.id} l={l} />) : <p className="text-sm muted">No calls linked to this profile.</p>}</div>

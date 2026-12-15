@@ -5,6 +5,8 @@ import type { ChartConfiguration } from "chart.js";
 import CallerTypeSelect, { type CallerType } from "@/components/CallerTypeSelect";
 import ChartCanvas from "@/components/ChartCanvas";
 import DateRangeFilter, { type DateRange } from "@/components/DateRangeFilter";
+import FilterStatus, { dateFilterLabel, submitFiltersOnEnter, useAutoApplyFilters } from "@/components/FilterStatus";
+import GenderSelect, { type Gender } from "@/components/GenderSelect";
 import MetaLeadForms, { MetaFormSummary } from "@/components/MetaLeadForms";
 import Pagination from "@/components/Pagination";
 import { CallCard } from "@/components/ProfileDrawer";
@@ -19,7 +21,7 @@ type ResultsView = "calls" | "ads" | "forms";
 type View = ResultsView | "trends";
 type Selection = { mode: "all" | "unknown" | "exact"; value: string };
 type AdSelection = { mode: "all" | "unnamed" | "unmatched" | "exact"; value: string };
-type Filters = { start: string; end: string; search: string; status: string; callerType: CallerType; number: Selection; campaign: Selection; ad: AdSelection };
+type Filters = DateRange & { search: string; status: string; callerType: CallerType; gender: Gender; number: Selection; campaign: Selection; ad: AdSelection; answer: FormAnswerFilter | null };
 
 const ALL = { mode: "all", value: "" } as const;
 const RESULT_COLORS: Record<string, string> = {
@@ -41,8 +43,7 @@ const TREND_LABELS = { day: "Daily", week: "Weekly", month: "Monthly" };
 const SHORT_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
 const FULL_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 const MONTH_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", month: "short", year: "numeric" });
-const INITIAL_SEARCH = { start: "", end: "", search: "" };
-const INITIAL: Filters = { ...INITIAL_SEARCH, status: "", callerType: "", number: ALL, campaign: ALL, ad: ALL };
+const INITIAL: Filters = { start: "", end: "", search: "", status: "", callerType: "", gender: "", number: ALL, campaign: ALL, ad: ALL, answer: null };
 const encode = (value: Selection | AdSelection) => value.mode === "exact" ? `exact:${value.value}` : value.mode;
 const decode = (value: string): Selection => value.startsWith("exact:") ? { mode: "exact", value: value.slice(6) }
   : value === "unknown" ? { mode: "unknown", value: "" } : ALL;
@@ -53,7 +54,7 @@ function payload(direction: Direction, filters: Filters) {
   return {
     direction,
     filters: {
-      start: filters.start, end: filters.end, search: filters.search, status: filters.status, caller_type: filters.callerType,
+      start: filters.start, end: filters.end, search: filters.search, status: filters.status, caller_type: filters.callerType, gender: filters.gender,
       line_mode: filters.number.mode, number: filters.number.value,
       campaign_mode: filters.campaign.mode, campaign_id: filters.campaign.value,
       ad_mode: filters.ad.mode, ad_name: filters.ad.value,
@@ -62,18 +63,20 @@ function payload(direction: Direction, filters: Filters) {
 }
 
 export default function CallExplorer({ direction }: { direction: Direction }) {
-  const [draft, setDraft] = useState(INITIAL_SEARCH);
+  const [draft, setDraft] = useState(INITIAL);
   const [filters, setFilters] = useState(INITIAL);
   const [view, setView] = useState<View>("calls");
-  const [report, setReport] = useState<CallSummary | null>(null);
+  const [viewOnApply, setViewOnApply] = useState<"calls" | "forms" | null>(null);
+  const [summary, setSummary] = useState<{ data: CallSummary; filters: Filters } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [dateError, setDateError] = useState("");
   const [selectedCall, setSelectedCall] = useState<string | null>(null);
-  const records = useRef<HTMLElement>(null);
-  const applyButton = useRef<HTMLButtonElement>(null);
   const inbound = direction === "inbound";
   const showingForms = view === "forms";
+  const report = summary?.data;
+  const totalsUpdating = !showingForms && summary?.filters !== filters && !error;
+  const formFilters = useMemo(() => filters.ad.mode === "unmatched" ? { ...filters, ad: ALL } : filters, [filters]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
@@ -86,39 +89,34 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
     if (showingForms) return;
     let active = true;
     inboundApi<CallSummary>({ action: "calls_summary", ...payload(direction, filters) })
-      .then((data) => { if (active) { setReport(data); setError(""); } })
+      .then((data) => { if (active) { setSummary({ data, filters }); setError(""); } })
       .catch((error) => { if (active) setError(errorText(error)); });
     return () => { active = false; };
   }, [direction, filters, refresh, showingForms]);
 
-  const scrollToRecords = () => {
-    window.requestAnimationFrame(() => records.current?.scrollIntoView({ block: "start" }));
-  };
+  const updateDraft = (update: Partial<Filters>) => setDraft((current) => ({ ...current, ...update }));
 
   const chooseAd = (ad: string | null, target: "calls" | "forms") => {
-    setFilters({ ...filters, ad: ad === null ? { mode: "unnamed", value: "" } : { mode: "exact", value: ad } });
-    setView(target);
-    scrollToRecords();
+    updateDraft({ ad: ad === null ? { mode: "unnamed", value: "" } : { mode: "exact", value: ad }, answer: null });
+    setViewOnApply(target);
   };
 
-  const openForms = () => {
-    if (filters.ad.mode === "unmatched") setFilters({ ...filters, ad: ALL });
-    setView("forms");
+  const openView = (next: View) => {
+    setViewOnApply(null);
+    setView(next);
   };
 
-  const applyDatePreset = (dates: DateRange) => {
-    setDraft({ ...draft, ...dates });
-    setFilters({ ...filters, ...dates });
+  const chooseDatePreset = (dates: DateRange) => {
+    updateDraft(dates);
     setDateError("");
   };
 
   const changeDate = (field: "start" | "end", value: string) => {
     setDraft((current) => ({ ...current, [field]: value }));
     setDateError("");
-    applyButton.current?.focus();
   };
 
-  const totals = report?.totals;
+  const totals = summary?.filters === filters ? report?.totals : undefined;
   const metrics = totals ? [
     [inbound ? "Inbound calls" : "Outbound attempts", nf(totals.calls), `${nf(totals.people)} people`],
     ["Connected", nf(totals.connected), `${pct(totals.connected, totals.calls)}% of calls`],
@@ -127,8 +125,27 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
     ["Calls with a prior Meta form", nf(totals.prior_form_matches), `${nf(totals.linked_form_calls)} calls from people with any linked form`],
   ] : [];
   const activeCampaign = report?.campaigns.find((item) => item.campaign_id === filters.campaign.value);
-  const otherFilters = filters.ad.mode !== "all" ||
-    (!showingForms && (filters.status || filters.callerType || filters.number.mode !== "all" || filters.campaign.mode !== "all"));
+  const filterKey = (value: Filters) => JSON.stringify({ ...value, search: value.search.trim() });
+  const pending = (viewOnApply !== null && viewOnApply !== view) || filterKey(draft) !== filterKey(filters);
+  const filterForm = useAutoApplyFilters(draft, pending, draft.search.trim() !== filters.search ? 300 : 0);
+  const hasFilters = pending || filterKey(filters) !== filterKey(INITIAL);
+  const applied = showingForms ? formFilters : filters;
+  const appliedLabels = [
+    dateFilterLabel(applied),
+    applied.search && `Search · ${applied.search}`,
+    applied.gender && `Gender · ${pretty(applied.gender)}`,
+    !showingForms && applied.callerType && `Caller type · ${pretty(applied.callerType)}`,
+    !showingForms && applied.number.mode !== "all" && `Business number · ${lineLabel(applied.number.value || null)}`,
+    !showingForms && applied.campaign.mode !== "all" && `Campaign · ${campaignLabel(activeCampaign?.campaign_name ?? null, applied.campaign.value || null)}`,
+    !showingForms && applied.status && `Result · ${pretty(applied.status)}`,
+    applied.ad.mode !== "all" && (applied.ad.mode === "unmatched" ? "Calls without a prior Meta form" : `Meta ad · ${adLabel(applied.ad.value || null)}`),
+    showingForms && applied.answer && `${pretty(applied.answer.field)} · ${applied.answer.value}`,
+  ].filter((label): label is string => Boolean(label));
+  const stagedLabels = [
+    encode(draft.ad) !== encode(filters.ad) && (draft.ad.mode === "all" ? "Clear Meta ad" :
+      draft.ad.mode === "unmatched" ? "Calls without a prior Meta form" : `Meta ad · ${adLabel(draft.ad.value || null)}`),
+    showingForms && draft.answer !== applied.answer && (draft.answer ? `${pretty(draft.answer.field)} · ${draft.answer.value}` : "Clear form answer"),
+  ].filter((label): label is string => Boolean(label));
 
   return <div className="space-y-5">
     <section className="panel p-5 sm:p-6">
@@ -137,69 +154,68 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
         <button type="button" className="btn btn-ghost" onClick={() => setRefresh((value) => value + 1)}>Refresh</button>
       </div>
       <div role="group" aria-label="Insights data" className="mt-4 flex flex-wrap items-center gap-1 rounded-lg bg-stone-100 p-1 w-fit">
-        <button type="button" className={view === "calls" ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={view === "calls"} onClick={() => setView("calls")}>
+        <button type="button" className={view === "calls" ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={view === "calls"} onClick={() => openView("calls")}>
           {filters.ad.mode === "exact" || filters.ad.mode === "unnamed" ? "Matched calls" : "Calls"}
         </button>
-        {!inbound && <button type="button" className={view === "trends" ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={view === "trends"} onClick={() => setView("trends")}>Trends</button>}
-        <button type="button" className={view === "ads" ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={view === "ads"} onClick={() => setView("ads")}>Meta ads</button>
-        <button type="button" className={showingForms ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={showingForms} onClick={openForms}>Form responses</button>
+        {!inbound && <button type="button" className={view === "trends" ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={view === "trends"} onClick={() => openView("trends")}>Trends</button>}
+        <button type="button" className={view === "ads" ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={view === "ads"} onClick={() => openView("ads")}>Meta ads</button>
+        <button type="button" className={showingForms ? "btn btn-primary" : "btn hover:bg-white"} aria-pressed={showingForms} onClick={() => openView("forms")}>Form responses</button>
       </div>
-      <form className="mt-5 space-y-4" onSubmit={(event) => {
+      <form ref={filterForm} className="mt-5 space-y-4" onKeyDown={submitFiltersOnEnter} onSubmit={(event) => {
         event.preventDefault();
         if (draft.start && draft.end && draft.end < draft.start) {
           setDateError("End date must be on or after start date.");
           return;
         }
         setDateError("");
-        setFilters({ ...filters, ...draft });
+        setError("");
+        setFilters({ ...draft, search: draft.search.trim() });
+        if (viewOnApply) openView(viewOnApply);
       }}>
-        <DateRangeFilter value={draft} applied={filters} onPreset={applyDatePreset} onChange={changeDate} error={dateError} />
-        <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <DateRangeFilter value={draft} applied={filters} onPreset={chooseDatePreset} onChange={changeDate} error={dateError} />
+        <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
           <label className="min-w-0 text-xs muted">Person name or phone
             <input type="search" enterKeyHint="go" maxLength={100} value={draft.search} className="field mt-1 block w-full"
-              onChange={(event) => setDraft({ ...draft, search: event.target.value })}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                if (!event.repeat) event.currentTarget.form?.requestSubmit();
-              }} />
+              onChange={(event) => updateDraft({ search: event.target.value })} />
           </label>
-          {!showingForms && <><CallerTypeSelect value={filters.callerType} onChange={(event) => setFilters({ ...filters, callerType: event.target.value as CallerType })} />
-          <label className="min-w-0 text-xs muted">Business number<select value={encode(filters.number)} className="field mt-1 block w-full" onChange={(event) => setFilters({ ...filters, number: decode(event.target.value), campaign: ALL })}>
+          <GenderSelect value={draft.gender} onChange={(event) => updateDraft({ gender: event.target.value as Gender })} />
+          {!showingForms && <><CallerTypeSelect value={draft.callerType} onChange={(event) => updateDraft({ callerType: event.target.value as CallerType })} />
+          <label className="min-w-0 text-xs muted">Business number<select value={encode(draft.number)} className="field mt-1 block w-full" onChange={(event) => updateDraft({ number: decode(event.target.value), campaign: ALL })}>
             <option value="all">All numbers</option>
-            {filters.number.mode !== "all" && !report?.numbers.some((row) => encode(selectValue(row.business_number)) === encode(filters.number)) &&
-              <option value={encode(filters.number)}>{lineLabel(filters.number.value)}</option>}
+            {draft.number.mode !== "all" && !report?.numbers.some((row) => encode(selectValue(row.business_number)) === encode(draft.number)) &&
+              <option value={encode(draft.number)}>{lineLabel(draft.number.value || null)}</option>}
             {report?.numbers.map((row) => <option key={encode(selectValue(row.business_number))} value={encode(selectValue(row.business_number))}>{[row.label, lineLabel(row.business_number)].filter(Boolean).join(" · ")}</option>)}
           </select></label>
-          <label className="min-w-0 text-xs muted">Sarvam campaign<select value={encode(filters.campaign)} className="field mt-1 block w-full" onChange={(event) => setFilters({ ...filters, campaign: decode(event.target.value) })}>
+          <label className="min-w-0 text-xs muted">Sarvam campaign<select value={encode(draft.campaign)} className="field mt-1 block w-full" onChange={(event) => updateDraft({ campaign: decode(event.target.value) })}>
             <option value="all">All campaigns</option>
-            {filters.campaign.mode !== "all" && !report?.campaigns.some((row) => encode(selectValue(row.campaign_id)) === encode(filters.campaign)) &&
-              <option value={encode(filters.campaign)}>{campaignLabel(null, filters.campaign.value || null)}</option>}
+            {draft.campaign.mode !== "all" && !report?.campaigns.some((row) => encode(selectValue(row.campaign_id)) === encode(draft.campaign)) &&
+              <option value={encode(draft.campaign)}>{campaignLabel(null, draft.campaign.value || null)}</option>}
             {report?.campaigns.map((row) => <option key={encode(selectValue(row.campaign_id))} value={encode(selectValue(row.campaign_id))}>
               {row.campaign_name || row.campaign_id || "No Sarvam campaign"}
             </option>)}
           </select></label>
-          <label className="min-w-0 text-xs muted">Call result<select className="field mt-1 block w-full" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value, campaign: ALL })}>
+          <label className="min-w-0 text-xs muted">Call result<select className="field mt-1 block w-full" value={draft.status} onChange={(event) => updateDraft({ status: event.target.value, campaign: ALL })}>
             <option value="">All results</option><option value="connected">Connected</option><option value="busy">Busy</option><option value="no_answer">No answer</option><option value="failed">Failed</option>
           </select></label></>}
         </div>
-        <div className="flex flex-wrap justify-end gap-2 border-t border-stone-100 pt-3">
-          {(draft.start || draft.end || draft.search || filters.start || filters.end || filters.search || otherFilters) && <button className="btn btn-ghost" type="button" onClick={() => {
-            setDraft(INITIAL_SEARCH);
-            setFilters(showingForms ? { ...filters, ...INITIAL_SEARCH, ad: ALL } : INITIAL);
+        <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3">
+          <FilterStatus applied={appliedLabels} pending={pending && !dateError} applying={totalsUpdating && !pending} staged={stagedLabels} />
+          {hasFilters && <button className="btn btn-ghost" type="button" onClick={() => {
+            updateDraft(INITIAL);
+            setViewOnApply(null);
             setDateError("");
           }}>Reset filters</button>}
-          <button ref={applyButton} className="btn btn-primary min-h-11 min-w-24" type="submit">Apply</button>
+          <button className="btn btn-primary min-h-11 min-w-24" type="submit">Apply</button>
         </div>
       </form>
     </section>
 
     {!showingForms && error && <p role="alert" className="panel p-4 text-sm text-rose-700">{error}</p>}
-    {!showingForms && !report && !error && <p className="panel p-5 text-sm muted">Loading call totals…</p>}
+    {totalsUpdating && <p className="panel p-5 text-sm font-semibold text-black" role="status">Loading call totals…</p>}
     {!showingForms && totals &&
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map(([label, value, context]) => <div key={label} className="panel p-5">
-          <dt className="label">{label}</dt><dd className="text-3xl font-semibold tnum mt-2">{value}</dd><dd className="text-xs muted mt-2">{context}</dd>
+          <dt className="label">{label}</dt><dd className="text-3xl font-bold text-black tnum mt-2">{value}</dd><dd className="text-xs font-semibold text-black mt-2">{context}</dd>
         </div>)}
       </dl>
     }
@@ -213,7 +229,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
               const choice = selectValue(row.business_number);
               const active = encode(choice) === encode(filters.number);
               return <tr key={encode(choice)} className={active ? "bg-teal-50" : ""}>
-                <td><button type="button" aria-pressed={active} className="font-semibold text-teal-800 hover:underline" onClick={() => { setFilters({ ...filters, number: active ? ALL : choice, campaign: ALL }); setView("calls"); }}>{row.label || lineLabel(row.business_number)}</button>
+                <td><button type="button" aria-pressed={active} className="font-semibold text-teal-800 hover:underline" onClick={() => updateDraft({ number: encode(draft.number) === encode(choice) ? ALL : choice, campaign: ALL })}>{row.label || lineLabel(row.business_number)}</button>
                   {row.label && <div className="text-xs muted mono">{lineLabel(row.business_number)}</div>}</td>
                 <td className="num">{nf(row.calls)}</td><td className="num">{nf(row.people)}</td>
               </tr>;
@@ -225,7 +241,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
       <section className="panel overflow-hidden">
         <div className="flex flex-wrap justify-between items-center gap-2 px-5 pt-5 pb-3">
           <h2 className="font-semibold">Sarvam campaigns</h2>
-          {filters.campaign.mode !== "all" && <button type="button" className="btn btn-ghost" onClick={() => setFilters({ ...filters, campaign: ALL })}>Show all campaigns</button>}
+          {filters.campaign.mode !== "all" && <button type="button" className="btn btn-ghost" onClick={() => updateDraft({ campaign: ALL })}>Clear campaign filter</button>}
         </div>
         <div className="max-h-80 overflow-auto">
           <table className="tbl w-full text-left min-w-[560px]"><thead><tr><th>Campaign</th><th className="num">Calls</th><th className="num">People</th><th className="num">Connected</th>{!inbound && <><th className="num">Uploaded</th><th className="num">Called back</th></>}</tr></thead>
@@ -233,7 +249,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
               const choice = selectValue(row.campaign_id);
               const active = encode(choice) === encode(filters.campaign);
               return <tr key={encode(choice)} className={active ? "bg-teal-50" : ""}>
-                <td><button type="button" aria-pressed={active} className="font-semibold text-teal-800 text-left hover:underline" onClick={() => { setFilters({ ...filters, campaign: active ? ALL : choice }); setView("calls"); }}>{campaignLabel(row.campaign_name, row.campaign_id)}</button>
+                <td><button type="button" aria-pressed={active} className="font-semibold text-teal-800 text-left hover:underline" onClick={() => updateDraft({ campaign: encode(draft.campaign) === encode(choice) ? ALL : choice })}>{campaignLabel(row.campaign_name, row.campaign_id)}</button>
                   {!row.campaign_name && row.campaign_id && <div className="text-xs muted mono break-all">{row.campaign_id}</div>}</td>
                 <td className="num">{nf(row.calls)}</td><td className="num">{nf(row.people)}</td><td className="num">{nf(row.connected)}</td>
                 {!inbound && <><td className="num">{row.campaign_name ? nf(row.uploaded_contacts) : "—"}</td><td className="num">{nf(row.people_who_called_back)}</td></>}
@@ -245,31 +261,46 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
       </section>
     </div>}
 
-    <section ref={records} className="panel overflow-hidden scroll-mt-4">
-      {(view !== "forms" || filters.ad.mode !== "all") && <div className="px-5 py-3 border-b border-stone-100 flex flex-wrap items-center gap-2">
+    <section className="panel overflow-hidden scroll-mt-4">
+      {(view !== "forms" || applied.ad.mode !== "all") && <div className="px-5 py-3 border-b border-stone-100 flex flex-wrap items-center gap-2">
         {view === "calls" && <h2 className="font-semibold mr-auto">{filters.ad.mode === "exact" || filters.ad.mode === "unnamed" ? "Matched calls" : "Call records"}</h2>}
         {view !== "forms" && filters.campaign.mode !== "all" && <span className="chip bg-stone-100">{campaignLabel(activeCampaign?.campaign_name ?? null, filters.campaign.value || null)}</span>}
-        {filters.ad.mode !== "all" && <button type="button" className="btn btn-ghost" onClick={() => setFilters({ ...filters, ad: ALL })}>
-          {filters.ad.mode === "unmatched" ? "No prior Meta form match" : adLabel(filters.ad.value)} <span className="ml-2" aria-hidden="true">×</span><span className="sr-only"> Clear ad filter</span>
+        {applied.ad.mode !== "all" && <button type="button" className="btn btn-ghost" onClick={() => updateDraft({ ad: ALL, answer: null })}>
+          {applied.ad.mode === "unmatched" ? "No prior Meta form match" : adLabel(applied.ad.value)} <span className="ml-2" aria-hidden="true">×</span><span className="sr-only"> Clear ad filter</span>
         </button>}
-        {showingForms && <button type="button" className="btn btn-ghost" onClick={() => { setView("calls"); scrollToRecords(); }}>Matched calls</button>}
-        {view === "calls" && filters.ad.mode === "all" && <button type="button" className="btn btn-ghost" onClick={() => setFilters({ ...filters, ad: { mode: "unmatched", value: "" } })}>Calls without a prior Meta form</button>}
+        {showingForms && <button type="button" className="btn btn-ghost" onClick={() => openView("calls")}>Matched calls</button>}
+        {view === "calls" && filters.ad.mode === "all" && <button type="button" className="btn btn-ghost" onClick={() => updateDraft({ ad: { mode: "unmatched", value: "" } })}>Calls without a prior Meta form</button>}
         {view === "ads" && <p className="text-xs muted">Calls are matched to the person’s latest form before the call.</p>}
       </div>}
       {view === "trends"
         ? <OutboundTrends key={JSON.stringify(filters)} filters={filters} refresh={refresh} />
-        : <Results key={JSON.stringify([direction, view, filters])} direction={direction} filters={filters} view={view} refresh={refresh} onCall={setSelectedCall} onAd={chooseAd} />}
+        : <Results key={JSON.stringify([direction, view, applied])} direction={direction} filters={applied} view={view}
+          refresh={refresh} onCall={setSelectedCall} onAd={chooseAd} draftAnswer={draft.answer}
+          onSelectAnswer={(answer) => updateDraft({ answer })} />}
     </section>
     {selectedCall && <CallDetails key={selectedCall} id={selectedCall} onClose={() => setSelectedCall(null)} onCall={setSelectedCall} />}
   </div>;
 }
 
-function Results({ direction, filters, view, refresh, onCall, onAd }: {
+export function RecentInboundCalls({ range }: { range: DateRange & { caller_type: CallerType; gender: Gender } }) {
+  const [selectedCall, setSelectedCall] = useState<string | null>(null);
+  const filters = useMemo<Filters>(() => ({
+    ...INITIAL, start: range.start, end: range.end, callerType: range.caller_type, gender: range.gender,
+  }), [range]);
+  return <>
+    <Results direction="inbound" filters={filters} view="calls" refresh={0} onCall={setSelectedCall} />
+    {selectedCall && <CallDetails key={selectedCall} id={selectedCall} onClose={() => setSelectedCall(null)} onCall={setSelectedCall} />}
+  </>;
+}
+
+function Results({ direction, filters, view, refresh, onCall, onAd, draftAnswer = null, onSelectAnswer }: {
   direction: Direction; filters: Filters; view: ResultsView; refresh: number; onCall: (id: string) => void;
-  onAd: (ad: string | null, target: "calls" | "forms") => void;
+  onAd?: (ad: string | null, target: "calls" | "forms") => void;
+  draftAnswer?: FormAnswerFilter | null;
+  onSelectAnswer?: (answer: FormAnswerFilter | null) => void;
 }) {
   const [page, setPage] = useState(1);
-  const [answer, setAnswer] = useState<FormAnswerFilter | null>(null);
+  const answer = view === "forms" ? filters.answer : null;
   const [result, setResult] = useState<(CallPage<CallRow | MetaAdGroup | MetaLead> & Partial<FormAnswerSummary> & { answer: FormAnswerFilter | null }) | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -290,8 +321,7 @@ function Results({ direction, filters, view, refresh, onCall, onAd }: {
   if (view !== "forms" && pending) return <p role="status" className="text-sm muted p-5">Loading records…</p>;
   if (view !== "forms" && !result.data.length) return <p className="text-sm muted p-5">No {view === "calls" ? "calls" : "Meta ads"} for this selection.</p>;
   const selectAnswer = (next: FormAnswerFilter | null) => {
-    setPage(1);
-    setAnswer(next?.field === answer?.field && next?.value === answer?.value ? null : next);
+    onSelectAnswer?.(next?.field === draftAnswer?.field && next?.value === draftAnswer?.value ? null : next);
   };
   return <>
     {view === "calls" && <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[840px]">
@@ -307,13 +337,13 @@ function Results({ direction, filters, view, refresh, onCall, onAd }: {
         <td>{campaignLabel(row.campaign_name, row.campaign_id)}
           {!row.campaign_name && row.campaign_id && <div className="text-xs muted mono break-all">{row.campaign_id}</div>}
           {row.campaign_source === "callback" && <span className="text-xs text-teal-800">Via earlier outbound call</span>}</td>
-        <td>{row.meta_lead_id ? <button type="button" className="text-teal-800 hover:underline text-left min-h-9" onClick={() => onAd(row.ad_name, "calls")}>{adLabel(row.ad_name)}</button> :
+        <td>{row.meta_lead_id ? (onAd ? <button type="button" className="text-teal-800 hover:underline text-left min-h-9" onClick={() => onAd(row.ad_name, "calls")}>{adLabel(row.ad_name)}</button> : adLabel(row.ad_name)) :
           <span className="text-xs muted">{row.has_meta_form ? "Linked form · no prior match" : "No linked Meta form"}</span>}</td>
         <td><span className={`chip ${RESULT_COLORS[row.connectivity_status] || "bg-stone-100 text-stone-700"}`}>{pretty(row.connectivity_status)}</span>
           {row.duration_sec != null && <div className="mt-1 text-xs muted">{dur(row.duration_sec)}</div>}</td>
       </tr>)}</tbody>
     </table></div>}
-    {view === "ads" && <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[660px]">
+    {view === "ads" && onAd && <div className="overflow-x-auto"><table className="tbl w-full text-left min-w-[660px]">
       <thead><tr><th>Meta ad name</th><th>Meta campaign</th><th className="num">Forms</th><th className="num">Matched calls</th><th className="num">People on calls</th><th className="num">Connected</th></tr></thead>
       <tbody>{(result.data as MetaAdGroup[]).map((row) => <tr key={row.ad_name === null ? "unnamed:" : `ad:${row.ad_name}`}>
         <td><button type="button" className="font-semibold text-teal-800 text-left hover:underline" onClick={() => onAd(row.ad_name, row.forms ? "forms" : "calls")}>{adLabel(row.ad_name)}</button></td>
@@ -327,7 +357,7 @@ function Results({ direction, filters, view, refresh, onCall, onAd }: {
       {result.answer_breakdowns && <MetaFormSummary summary={{
         answer_breakdowns: result.answer_breakdowns, linked_people: result.linked_people ?? 0,
         summary_total: result.summary_total ?? result.pagination.total_records,
-      }} selected={answer} onSelect={selectAnswer} />}
+      }} selected={draftAnswer} onSelect={selectAnswer} />}
       <div className="p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Individual responses {!pending && <span className="muted text-xs font-normal ml-1">{nf(result.pagination.total_records)}</span>}</h3>
