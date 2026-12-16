@@ -1,0 +1,222 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import WhatsAppJobCardUpload from "@/components/WhatsAppJobCardUpload";
+
+type Template = {
+  name: string;
+  body: string;
+  header: string;
+  footer: string;
+  header_type: "NONE" | "TEXT" | "IMAGE";
+  fields: string[];
+  buttons: string[];
+};
+
+const employerTemplateName = "employer_profile_matches_hi";
+const workerTemplateName = "worker_job_match";
+const employerFieldLabels = [
+  "नियोक्ता का नाम", "काम", "कितने कामगार चाहिए", "काम की जगह", "कितने कामगार मिले",
+];
+const workerFieldLabels = [
+  "कामगार का नाम", "जहाँ काम ढूँढ रहे हैं", "किस तरह का काम ढूँढ रहे हैं", "काम", "काम की जगह", "मज़दूरी", "नियोक्ता",
+];
+const templateChoices = [
+  { name: employerTemplateName, label: "Employer — Share worker profiles" },
+  { name: workerTemplateName, label: "Worker — Share a job match" },
+];
+
+function getFieldLabels(template: Template) {
+  if (template.name === workerTemplateName) return workerFieldLabels;
+  if (template.name === employerTemplateName) {
+    if (template.fields.length === 6 && /आईडी\s*\{\{\s*2\s*\}\}/.test(template.body)) {
+      return [employerFieldLabels[0], "अनुरोध की आईडी", ...employerFieldLabels.slice(1)];
+    }
+    if (template.fields.length === employerFieldLabels.length) return employerFieldLabels;
+  }
+  return [];
+}
+
+export default function WhatsAppTemplateSend({ profileId, profileName, onClose }: {
+  profileId: string;
+  profileName: string;
+  onClose: () => void;
+}) {
+  const titleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [number, setNumber] = useState("");
+  const [templateName, setTemplateName] = useState("");
+  const [template, setTemplate] = useState<Template | null>(null);
+  const [variables, setVariables] = useState<Record<string, string>>({});
+  const [optedIn, setOptedIn] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [templateError, setTemplateError] = useState("");
+  const [sending, setSending] = useState(false);
+  const [messageId, setMessageId] = useState("");
+  const [sendUncertain, setSendUncertain] = useState(false);
+  const [jobCardId, setJobCardId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
+    return () => { modal?.close(); };
+  }, []);
+
+  const loadTemplate = async (name: string) => {
+    setTemplateName(name);
+    setTemplateError("");
+    setError("");
+    setTemplate(null);
+    setVariables({});
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/whatsapp-template?name=${encodeURIComponent(name)}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok || !data.template) throw new Error(data.error || "Could not load the approved template.");
+      setTemplate(data.template);
+      if (data.template.header_type !== "IMAGE") setJobCardId(null);
+    } catch (err) {
+      setTemplateError(err instanceof Error ? err.message : "Could not load the approved template.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const send = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!template || !optedIn || locked) return;
+    if (template.header_type === "IMAGE" && !jobCardId) {
+      setError("Upload or select a saved job card before sending.");
+      return;
+    }
+    setError("");
+    setSending(true);
+    const uncertain = "The send could not be confirmed. Check the WhatsApp Stack inbox before sending again.";
+    try {
+      const response = await fetch("/api/whatsapp-template", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          profile_id: profileId,
+          phone: number.trim(),
+          template_name: template.name,
+          job_card_id: template.header_type === "IMAGE" ? jobCardId : undefined,
+          variables,
+          recipient_opted_in: optedIn,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.status !== "queued" || typeof data.message_id !== "string") {
+        if (data?.uncertain === true || response.ok || (typeof data?.uncertain !== "boolean" && response.status >= 500)) {
+          setSendUncertain(true);
+        }
+        setError(typeof data?.error === "string" ? data.error : uncertain);
+        return;
+      }
+      setMessageId(data.message_id);
+    } catch {
+      setSendUncertain(true);
+      setError(uncertain);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const locked = sending || Boolean(messageId) || sendUncertain;
+  const fieldLabels = template ? getFieldLabels(template) : [];
+  const previewText = template?.body.replace(/\{\{\s*(\d+)\s*\}\}/g, (placeholder, field: string) => (
+    variables[field]?.trim() || (fieldLabels[Number(field) - 1] ? `[${fieldLabels[Number(field) - 1]}]` : placeholder)
+  ));
+  const messagePreview = template && <div className="space-y-2 px-4 py-3">
+    {template.header && <p className="text-sm font-semibold">{template.header}</p>}
+    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{previewText}</p>
+    {template.footer && <p className="text-xs text-stone-600">{template.footer}</p>}
+    {template.buttons.map((button, index) => <p key={index} className="border-t border-stone-100 pt-2 text-sm font-medium text-teal-800">{button}</p>)}
+  </div>;
+
+  return <dialog ref={dialog} aria-labelledby={titleId}
+    className="fixed inset-0 m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] max-w-5xl overflow-hidden rounded-2xl bg-white p-0 text-stone-900 shadow-2xl backdrop:bg-stone-950/50"
+    onCancel={(event) => { event.preventDefault(); if (!sending) onClose(); }}
+    onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
+    <form className="flex max-h-[94dvh] flex-col" onSubmit={send}>
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-200 px-5 py-4 sm:px-7">
+        <div className="min-w-0">
+          <h3 id={titleId} className="text-xl font-semibold sm:text-2xl">Send on WhatsApp</h3>
+          <p className="mt-1 truncate text-sm text-stone-600">{profileName}</p>
+        </div>
+        <button type="button" className="btn btn-ghost min-h-11" disabled={sending} onClick={onClose}>Close</button>
+      </header>
+      <div className="grid min-h-0 overflow-y-auto md:grid-cols-[1fr_0.9fr]">
+        <div className="min-w-0 space-y-5 p-5 sm:p-7">
+          <div className="space-y-2">
+            <label className="block text-sm font-medium">WhatsApp template
+              <select className="field mt-1.5 block min-h-11 w-full bg-stone-50" required value={templateName}
+                disabled={locked || loading} onChange={(event) => { void loadTemplate(event.target.value); }}>
+                <option value="" disabled>Choose Employer or Worker</option>
+                {templateChoices.map(choice => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
+              </select>
+            </label>
+            {loading && <p role="status" className="text-sm text-stone-600">Loading template…</p>}
+            {templateError && <div className="flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-sm text-rose-700">{templateError}</p>
+              <button className="btn btn-ghost min-h-10" type="button" disabled={locked || loading}
+                onClick={() => { void loadTemplate(templateName); }}>Try again</button>
+            </div>}
+          </div>
+          <label className="block text-sm font-medium">Recipient WhatsApp number
+            <input type="tel" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked}
+              placeholder="+91 98765 43210" value={number} maxLength={40} onChange={(event) => {
+                setNumber(event.target.value);
+                setOptedIn(false);
+              }} />
+          </label>
+          {template && template.fields.length > 0 && <fieldset disabled={locked} className="grid min-w-0 gap-x-4 gap-y-3 sm:grid-cols-2">
+            <legend className="mb-4 w-full border-t border-stone-200 pt-4 text-sm font-semibold">Message details</legend>
+            {template.fields.map((field) => <label key={field} className="block text-sm font-medium" lang={fieldLabels[Number(field) - 1] ? "hi" : undefined}>
+              {fieldLabels[Number(field) - 1] ?? `Template field {{${field}}}`}
+              <input className="field mt-1.5 block min-h-11 w-full" required maxLength={1024}
+                value={variables[field] ?? ""} onChange={(event) => setVariables((previous) => ({ ...previous, [field]: event.target.value }))} />
+            </label>)}
+          </fieldset>}
+        </div>
+        <div className="min-w-0 border-t border-stone-200 bg-stone-50 p-5 sm:p-7 md:border-t-0 md:border-l">
+          {templateName && (!template || template.header_type === "IMAGE") ? (
+            <WhatsAppJobCardUpload profileId={profileId} onJobCardSelected={setJobCardId} disabled={locked || !template}
+              messagePreview={messagePreview} />
+          ) : (
+            <section aria-label="Message preview">
+              <h4 className="mb-3 text-sm font-semibold">Message preview</h4>
+              <div className="rounded-xl bg-teal-50 p-3 sm:p-4">
+                {messagePreview ? <div className="rounded-xl bg-white shadow-sm">{messagePreview}</div> : (
+                  <p className="rounded-lg border border-dashed border-teal-800/20 p-5 text-center text-sm text-stone-600">
+                    Choose a template to preview your message.
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+      <div className="shrink-0 space-y-3 border-t border-stone-200 bg-white px-5 py-3 sm:px-7">
+        {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+          {messageId && <p role="status" className="mr-auto rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-900">
+            Message queued for {number.trim()}. Reference {messageId}.
+          </p>}
+          {template && !messageId && <label className="mr-auto flex items-start gap-2.5 text-sm text-stone-700">
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-teal-700" checked={optedIn} disabled={locked}
+              onChange={(event) => setOptedIn(event.target.checked)} />
+            Recipient agreed to receive WhatsApp messages.
+          </label>}
+          {messageId ? <button className="btn btn-ghost min-h-11" type="button" onClick={onClose}>Done</button> : (
+            <button className="min-h-11 w-full rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-600 sm:w-auto"
+              type="submit" disabled={locked || !template || (template.header_type === "IMAGE" && !jobCardId) || !optedIn || !number.trim()}>
+              {sending ? "Sending…" : "Send message"}
+            </button>
+          )}
+        </div>
+      </div>
+    </form>
+  </dialog>;
+}

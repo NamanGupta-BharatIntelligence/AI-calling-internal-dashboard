@@ -28,7 +28,7 @@ export default function ProfileMatching({ profileId, profile, request, onChange 
   const [review, setReview] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [preview, setPreview] = useState<"profile" | "send" | null>(null);
+  const [preview, setPreview] = useState(false);
   const query = search.trim();
 
   useEffect(() => {
@@ -97,7 +97,7 @@ export default function ProfileMatching({ profileId, profile, request, onChange 
             aria-expanded={editing} aria-controls={`${id}-review`} onClick={() => { setEditing(!editing); setReview(""); setSaveError(""); }}>
             {editing ? "Cancel" : "Edit caller type"}
           </button>}
-          <button type="button" className="btn btn-ghost min-h-10" onClick={() => setPreview("profile")}>Profile</button>
+          <button type="button" className="btn btn-ghost min-h-10" onClick={() => setPreview(true)}>Profile</button>
         </div>
       </div>
       {!result && !visibleError && <p className="text-sm muted" role="status">Checking caller type…</p>}
@@ -125,8 +125,6 @@ export default function ProfileMatching({ profileId, profile, request, onChange 
         <p className="mr-auto text-sm font-medium" role="status">{selected.length} selected</p>
         {selected.length > 0 && <button type="button" className="btn min-h-11 text-stone-700 hover:bg-stone-100"
           onClick={() => setSelection({ role: null, items: [] })}>Clear all</button>}
-        <button type="button" disabled={!selected.length} className="btn btn-primary min-h-11 min-w-24"
-          onClick={() => setPreview("send")}>Send</button>
       </div>}
       {canMatch && !editing && <details className="group rounded-lg border border-stone-200 bg-stone-50 open:bg-white"
         onToggle={(event) => { if (event.currentTarget.open) searchInput.current?.focus({ preventScroll: true }); }}
@@ -168,7 +166,6 @@ export default function ProfileMatching({ profileId, profile, request, onChange 
         </li>)}
       </ul>}
     </div>
-    {preview && <ProfileImagePreview profile={profile} role={role} onClose={() => setPreview(null)}
-      recipients={preview === "send" ? selected.map((candidate) => ({ id: candidate.profile_id, label: candidateLabel(candidate) })) : undefined} />}
+    {preview && <ProfileImagePreview profile={profile} role={role} onClose={() => setPreview(false)} />}
   </section>;
 }

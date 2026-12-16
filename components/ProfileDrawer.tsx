@@ -9,6 +9,7 @@ import MetaLeadForms from "@/components/MetaLeadForms";
 import ProfileAttribute from "@/components/ProfileAttribute";
 import ProfileCompletionBadge from "@/components/ProfileCompletionBadge";
 import ProfileMatching from "@/components/ProfileMatching";
+import WhatsAppTemplateSend from "@/components/WhatsAppTemplateSend";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const WORKER_GROUPS: [string, string[]][] = [
@@ -171,10 +172,13 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
   const [moreBusy, setMoreBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [recordingErrors, setRecordingErrors] = useState(0);
+  const [showWhatsApp, setShowWhatsApp] = useState(false);
 
   const downloadProfile = async () => {
     setExportBusy(true);
     setExportError("");
+    setRecordingErrors(0);
     try {
       const response = await fetch(`/api/profile-export?profile=${encodeURIComponent(id)}`);
       if (!response.ok || response.headers.get("Content-Type") !== "application/zip") {
@@ -189,6 +193,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setRecordingErrors(Number(response.headers.get("X-Profile-Recording-Errors")));
     } catch (error) {
       setExportError(error instanceof Error ? error.message : "Could not download the profile ZIP.");
     } finally {
@@ -252,6 +257,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
             {p && <button type="button" className="btn btn-ghost" disabled={exportBusy} onClick={() => { void downloadProfile(); }}>
               {exportBusy ? "Preparing ZIP…" : "Download ZIP"}
             </button>}
+            {p && matchingEnabled && <button type="button" className="btn btn-ghost" onClick={() => setShowWhatsApp(true)}>Send on WhatsApp</button>}
             <button className="btn btn-ghost" onClick={onClose} aria-label="Close">Close</button>
           </div>
         </div>
@@ -259,6 +265,9 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
           {state.loading && <p className="text-sm muted">Loading profile and call history…</p>}
           {state.error && <p className="text-sm text-rose-600">{state.error}</p>}
           {exportError && <p role="alert" className="text-sm text-rose-600">{exportError}</p>}
+          {recordingErrors > 0 && <p role="status" className="text-sm text-amber-800">
+            Audio retrieval failed for {recordingErrors} {recordingErrors === 1 ? "call" : "calls"}. See recordings.json in the ZIP.
+          </p>}
           {p && (<>
             <section className="grid grid-cols-2 md:grid-cols-5 gap-3">
               <div className="detail-cell"><div className="label">Best call so far</div><div className="mt-2"><span className={`chip ${seg.cls}`}>{seg.label}</span></div></div>
@@ -289,6 +298,8 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
           </>)}
         </div>
       </aside>
+      {showWhatsApp && p && <WhatsAppTemplateSend profileId={id} profileName={p.name || "Name not provided"}
+        onClose={() => setShowWhatsApp(false)} />}
     </>
   );
 }

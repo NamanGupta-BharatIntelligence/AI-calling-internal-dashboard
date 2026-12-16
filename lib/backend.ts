@@ -16,7 +16,7 @@ export async function forward(path: string, init: { method: string; json?: unkno
     const up = await fetch(base.replace(/\/$/, "") + path, { method: init.method, headers, body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined), cache: "no-store", signal: init.signal });
     if (init.download) {
       const downloadHeaders = new Headers({ "Cache-Control": "private, no-store" });
-      for (const name of ["Content-Type", "Content-Disposition"]) {
+      for (const name of ["Content-Type", "Content-Disposition", "X-Profile-Recording-Errors"]) {
         const value = up.headers.get(name);
         if (value) downloadHeaders.set(name, value);
       }
