@@ -11,6 +11,7 @@ type Template = {
   header_type: "NONE" | "TEXT" | "IMAGE";
   fields: string[];
   buttons: string[];
+  callback_button?: boolean;
 };
 
 const employerTemplateName = "employer_profile_matches_hi";
@@ -44,6 +45,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const callbackRequestId = useRef<string | null>(null);
   const [number, setNumber] = useState("");
   const [templateName, setTemplateName] = useState("");
   const [template, setTemplate] = useState<Template | null>(null);
@@ -55,6 +57,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
   const [messageId, setMessageId] = useState("");
   const [sendUncertain, setSendUncertain] = useState(false);
   const [jobCardId, setJobCardId] = useState<string | null>(null);
+  const [otherProfileId, setOtherProfileId] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -72,8 +75,8 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
     setLoading(true);
     try {
       const response = await fetch(`/api/whatsapp-template?name=${encodeURIComponent(name)}`, { cache: "no-store" });
-      const data = await response.json();
-      if (!response.ok || !data.template) throw new Error(data.error || "Could not load the approved template.");
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.template) throw new Error(data?.error || `Could not load the approved template (HTTP ${response.status}).`);
       setTemplate(data.template);
       if (data.template.header_type !== "IMAGE") setJobCardId(null);
     } catch (err) {
@@ -90,10 +93,19 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
       setError("Upload or select a saved job card before sending.");
       return;
     }
+    if (template.callback_button && (!jobCardId || !otherProfileId.trim())) {
+      setError("Choose a saved job card and enter the other match profile ID.");
+      return;
+    }
     setError("");
     setSending(true);
     const uncertain = "The send could not be confirmed. Check the WhatsApp Stack inbox before sending again.";
     try {
+      const callback = template.callback_button ? {
+        other_profile_id: otherProfileId.trim(),
+        recipient_role: template.name === workerTemplateName ? "worker" : "employer",
+        request_id: callbackRequestId.current ??= crypto.randomUUID(),
+      } : undefined;
       const response = await fetch("/api/whatsapp-template", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -104,12 +116,15 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
           job_card_id: template.header_type === "IMAGE" ? jobCardId : undefined,
           variables,
           recipient_opted_in: optedIn,
+          callback,
         }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || data?.status !== "queued" || typeof data.message_id !== "string") {
         if (data?.uncertain === true || response.ok || (typeof data?.uncertain !== "boolean" && response.status >= 500)) {
           setSendUncertain(true);
+        } else {
+          callbackRequestId.current = null;
         }
         setError(typeof data?.error === "string" ? data.error : uncertain);
         return;
@@ -171,6 +186,10 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
                 setOptedIn(false);
               }} />
           </label>
+          {template?.callback_button && <label className="block text-sm font-medium">Other match profile ID
+            <input type="text" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked}
+              value={otherProfileId} maxLength={36} onChange={(event) => setOtherProfileId(event.target.value)} />
+          </label>}
           {template && template.fields.length > 0 && <fieldset disabled={locked} className="grid min-w-0 gap-x-4 gap-y-3 sm:grid-cols-2">
             <legend className="mb-4 w-full border-t border-stone-200 pt-4 text-sm font-semibold">Message details</legend>
             {template.fields.map((field) => <label key={field} className="block text-sm font-medium" lang={fieldLabels[Number(field) - 1] ? "hi" : undefined}>
@@ -211,7 +230,8 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
           </label>}
           {messageId ? <button className="btn btn-ghost min-h-11" type="button" onClick={onClose}>Done</button> : (
             <button className="min-h-11 w-full rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-600 sm:w-auto"
-              type="submit" disabled={locked || !template || (template.header_type === "IMAGE" && !jobCardId) || !optedIn || !number.trim()}>
+              type="submit" disabled={locked || !template || (template.header_type === "IMAGE" && !jobCardId)
+                || (template.callback_button && !otherProfileId.trim()) || !optedIn || !number.trim()}>
               {sending ? "Sending…" : "Send message"}
             </button>
           )}

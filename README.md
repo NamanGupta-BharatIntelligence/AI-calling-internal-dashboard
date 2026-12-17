@@ -12,6 +12,16 @@ The dashboard sends requests to `/api/inbound`, which fixes the app ID on the se
 
 Dashboard users can create reusable tags and add or remove them from a person in the profile drawer. Tags are stored in Postgres and included in People CSV exports. Apply the backend's `migrations/007_inbound_profile_tags.sql` before deploying this version.
 
+**Download ZIP** in the profile drawer exports the open profile and its complete call history across agents and dates. The ZIP includes `profile-and-transcripts.txt` with the profile details and the transcript for each call where one was saved. It also contains complete profile-linked database rows and raw transcript data. Deploy the backend export route first and use the existing `CAMPAIGN_API_URL` and `CAMPAIGN_API_KEY`.
+
+Open a profile and click **Send on WhatsApp**. Enter the recipient's number and the name of an approved utility template registered with language code `en` in WhatsApp Stack. Load the template, fill its numbered body fields, review the message, and confirm the recipient opted in. For an image template, upload the job card before sending. The dashboard displays the reference ID when Stack queues the message.
+
+Apply the backend's `migrations/008_profile_job_cards.sql` before using this feature. **Upload job card** attaches each JPG or PNG up to 4 MB to the open profile. Choose a card from **Saved job cards** to preview it and reuse it in a later message. Set `TEAM_STORAGE_URL` and `TEAM_STORAGE_TOKEN` in the backend using the base URL and module token from the SuperApp maintainer. When you send the message, the backend uses the saved file ID to request a fresh five-minute download URL for WhatsApp Stack.
+
+If neither Team Storage setting is present, the existing Supabase option uses `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`), and the private bucket named in `WHATSAPP_JOB_CARDS_BUCKET`. Use your storage retention process to remove uploaded files when no longer needed.
+
+The backend uses the WhatsApp Stack Integration API. Set `WHATSAPP_STACK_API_URL` in the backend if Stack provides a different integration base URL, and `WHATSAPP_STACK_API_KEY` if it provides an API key.
+
 ## Run
     cp .env.example .env.local
     npm install
