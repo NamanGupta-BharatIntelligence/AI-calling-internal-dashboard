@@ -32,8 +32,10 @@ export default function WhatsAppJobCardUpload({ profileId, onJobCardSelected, di
   useEffect(() => {
     const controller = new AbortController();
     fetch(cardsUrl, { signal: controller.signal }).then(async (response) => {
-      const data = await response.json();
-      if (!response.ok || !Array.isArray(data?.job_cards)) throw new Error(data?.error || "Could not load saved job cards.");
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(data?.job_cards)) {
+        throw new Error(data?.error || `Could not load saved job cards (HTTP ${response.status}).`);
+      }
       setSaved(data.job_cards);
       setNextPage(data.has_more ? 2 : null);
     }).catch((err) => {
@@ -50,8 +52,10 @@ export default function WhatsAppJobCardUpload({ profileId, onJobCardSelected, di
     setListError("");
     try {
       const response = await fetch(`${cardsUrl}&page=${nextPage}`);
-      const data = await response.json();
-      if (!response.ok || !Array.isArray(data?.job_cards)) throw new Error(data?.error || "Could not load saved job cards.");
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(data?.job_cards)) {
+        throw new Error(data?.error || `Could not load saved job cards (HTTP ${response.status}).`);
+      }
       const cards: SavedJobCard[] = data.job_cards;
       setSaved(previous => [...previous, ...cards.filter(item => !previous.some(existing => existing.id === item.id))]);
       setNextPage(data.has_more ? nextPage + 1 : null);
