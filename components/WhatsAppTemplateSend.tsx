@@ -178,14 +178,6 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
                 setOptedIn(false);
               }} />
           </label>
-          {template && template.fields.length > 0 && <fieldset disabled={locked} className="grid min-w-0 gap-x-4 gap-y-3 sm:grid-cols-2">
-            <legend className="mb-4 w-full border-t border-stone-200 pt-4 text-sm font-semibold">Message details</legend>
-            {template.fields.map((field) => <label key={field} className="block text-sm font-medium" lang={fieldLabels[Number(field) - 1] ? "hi" : undefined}>
-              {fieldLabels[Number(field) - 1] ?? `Template field {{${field}}}`}
-              <input className="field mt-1.5 block min-h-11 w-full" required maxLength={1024}
-                value={variables[field] ?? ""} onChange={(event) => setVariables((previous) => ({ ...previous, [field]: event.target.value }))} />
-            </label>)}
-          </fieldset>}
         </div>
         {loading && <p role="status" className="px-5 pb-4 text-sm text-stone-600 sm:px-7">Loading template…</p>}
         {templateError && <div className="flex flex-wrap items-center gap-2 px-5 pb-4 sm:px-7">
