@@ -195,10 +195,6 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
         </div>}
         <div className={template ? "grid border-t border-stone-200 md:grid-cols-[1.25fr_1fr]" : "hidden"}>
           <div className="min-w-0 px-5 py-4 sm:px-7">
-            {template?.callback_button && <label className="mb-3 block text-sm font-medium">Other match profile ID
-              <input type="text" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked}
-                value={otherProfileId} maxLength={36} onChange={(event) => setOtherProfileId(event.target.value)} />
-            </label>}
             {template && template.fields.length > 0 && <fieldset disabled={locked} className="grid min-w-0 gap-x-3 gap-y-3 sm:grid-cols-2">
               <legend className="mb-3 text-sm font-semibold">Message details</legend>
               {template.fields.map((field) => <label key={field} className="block text-sm font-medium" lang={fieldLabels[Number(field) - 1] ? "hi" : undefined}>
