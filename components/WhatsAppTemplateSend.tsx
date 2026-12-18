@@ -23,8 +23,8 @@ const workerFieldLabels = [
   "कामगार का नाम", "जहाँ काम ढूँढ रहे हैं", "किस तरह का काम ढूँढ रहे हैं", "काम", "काम की जगह", "मज़दूरी", "नियोक्ता",
 ];
 const templateChoices = [
-  { name: employerTemplateName, label: "Employer — Share worker profiles" },
-  { name: workerTemplateName, label: "Worker — Share a job match" },
+  { name: employerTemplateName, label: "Employer", description: "Share worker profiles" },
+  { name: workerTemplateName, label: "Worker", description: "Share a job match" },
 ];
 
 function getFieldLabels(template: Template) {
@@ -151,7 +151,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
   </div>;
 
   return <dialog ref={dialog} aria-labelledby={titleId}
-    className="fixed inset-0 m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] max-w-5xl overflow-hidden rounded-2xl bg-white p-0 text-stone-900 shadow-2xl backdrop:bg-stone-950/50"
+    className="fixed inset-0 m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] max-w-4xl overflow-hidden rounded-2xl bg-white p-0 text-stone-900 shadow-2xl backdrop:bg-stone-950/50"
     onCancel={(event) => { event.preventDefault(); if (!sending) onClose(); }}
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
     <form className="flex max-h-[94dvh] flex-col" onSubmit={send}>
@@ -162,62 +162,66 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
         </div>
         <button type="button" className="btn btn-ghost min-h-11" disabled={sending} onClick={onClose}>Close</button>
       </header>
-      <div className="grid min-h-0 overflow-y-auto md:grid-cols-[1fr_0.9fr]">
-        <div className="min-w-0 space-y-5 p-5 sm:p-7">
-          <div className="space-y-2">
-            <label className="block text-sm font-medium">WhatsApp template
-              <select className="field mt-1.5 block min-h-11 w-full bg-stone-50" required value={templateName}
-                disabled={locked || loading} onChange={(event) => { void loadTemplate(event.target.value); }}>
-                <option value="" disabled>Choose Employer or Worker</option>
-                {templateChoices.map(choice => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
-              </select>
-            </label>
-            {loading && <p role="status" className="text-sm text-stone-600">Loading template…</p>}
-            {templateError && <div className="flex flex-wrap items-center gap-2">
-              <p role="alert" className="text-sm text-rose-700">{templateError}</p>
-              <button className="btn btn-ghost min-h-10" type="button" disabled={locked || loading}
-                onClick={() => { void loadTemplate(templateName); }}>Try again</button>
-            </div>}
-          </div>
-          <label className="block text-sm font-medium">Recipient WhatsApp number
+      <div className="min-h-0 overflow-y-auto">
+        <div className="grid items-start gap-4 px-5 py-4 sm:px-7 md:grid-cols-[1.25fr_1fr]">
+          <fieldset className="min-w-0" disabled={locked}>
+            <legend className="mb-2 text-sm font-medium">Choose a template</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {templateChoices.map(choice => (
+                <button key={choice.name} type="button" aria-pressed={templateName === choice.name} aria-disabled={loading}
+                  className="btn btn-ghost flex min-h-16 min-w-0 flex-col justify-center gap-0.5 text-left aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900"
+                  onClick={() => { if (!loading && templateName !== choice.name) void loadTemplate(choice.name); }}>
+                  <span className="font-semibold">{choice.label}</span>
+                  <span className="text-xs text-stone-600">{choice.description}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <label className="block min-w-0 text-sm font-medium">Recipient WhatsApp number
             <input type="tel" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked}
               placeholder="+91 98765 43210" value={number} maxLength={40} onChange={(event) => {
                 setNumber(event.target.value);
                 setOptedIn(false);
               }} />
           </label>
-          {template?.callback_button && <label className="block text-sm font-medium">Other match profile ID
-            <input type="text" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked}
-              value={otherProfileId} maxLength={36} onChange={(event) => setOtherProfileId(event.target.value)} />
-          </label>}
-          {template && template.fields.length > 0 && <fieldset disabled={locked} className="grid min-w-0 gap-x-4 gap-y-3 sm:grid-cols-2">
-            <legend className="mb-4 w-full border-t border-stone-200 pt-4 text-sm font-semibold">Message details</legend>
-            {template.fields.map((field) => <label key={field} className="block text-sm font-medium" lang={fieldLabels[Number(field) - 1] ? "hi" : undefined}>
-              {fieldLabels[Number(field) - 1] ?? `Template field {{${field}}}`}
-              <input className="field mt-1.5 block min-h-11 w-full" required maxLength={1024}
-                value={variables[field] ?? ""} onChange={(event) => setVariables((previous) => ({ ...previous, [field]: event.target.value }))} />
-            </label>)}
-          </fieldset>}
         </div>
-        <div className="min-w-0 border-t border-stone-200 bg-stone-50 p-5 sm:p-7 md:border-t-0 md:border-l">
-          {templateName && (!template || template.header_type === "IMAGE") ? (
-            <WhatsAppJobCardUpload profileId={profileId} onJobCardSelected={setJobCardId} disabled={locked || !template}
-              messagePreview={messagePreview} />
-          ) : (
-            <section aria-label="Message preview">
-              <h4 className="mb-3 text-sm font-semibold">Message preview</h4>
-              <div className="rounded-xl bg-teal-50 p-3 sm:p-4">
-                {messagePreview ? <div className="rounded-xl bg-white shadow-sm">{messagePreview}</div> : (
-                  <p className="rounded-lg border border-dashed border-teal-800/20 p-5 text-center text-sm text-stone-600">
-                    Choose a template to preview your message.
-                  </p>
-                )}
-              </div>
-            </section>
-          )}
+        {loading && <p role="status" className="px-5 pb-4 text-sm text-stone-600 sm:px-7">Loading template…</p>}
+        {templateError && <div className="flex flex-wrap items-center gap-2 px-5 pb-4 sm:px-7">
+          <p role="alert" className="text-sm text-rose-700">{templateError}</p>
+          <button className="btn btn-ghost min-h-10" type="button" disabled={locked || loading}
+            onClick={() => { void loadTemplate(templateName); }}>Try again</button>
+        </div>}
+        <div className={template ? "grid border-t border-stone-200 md:grid-cols-[1.25fr_1fr]" : "hidden"}>
+          <div className="min-w-0 px-5 py-4 sm:px-7">
+            {template?.callback_button && <label className="mb-3 block text-sm font-medium">Other match profile ID
+              <input type="text" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked}
+                value={otherProfileId} maxLength={36} onChange={(event) => setOtherProfileId(event.target.value)} />
+            </label>}
+            {template && template.fields.length > 0 && <fieldset disabled={locked} className="grid min-w-0 gap-x-3 gap-y-3 sm:grid-cols-2">
+              <legend className="mb-3 text-sm font-semibold">Message details</legend>
+              {template.fields.map((field) => <label key={field} className="block text-sm font-medium" lang={fieldLabels[Number(field) - 1] ? "hi" : undefined}>
+                {fieldLabels[Number(field) - 1] ?? `Template field {{${field}}}`}
+                <input className="field mt-1.5 block min-h-11 w-full" required maxLength={1024}
+                  value={variables[field] ?? ""} onChange={(event) => setVariables((previous) => ({ ...previous, [field]: event.target.value }))} />
+              </label>)}
+            </fieldset>}
+          </div>
+          <div className="min-w-0 border-t border-stone-200 bg-stone-50 px-5 py-4 sm:px-7 md:border-t-0 md:border-l">
+            {templateName && (!template || template.header_type === "IMAGE") ? (
+              <WhatsAppJobCardUpload profileId={profileId} onJobCardSelected={setJobCardId} disabled={locked || !template}
+                messagePreview={messagePreview} />
+            ) : template && (
+              <section aria-label="Message preview">
+                <h4 className="mb-3 text-sm font-semibold">Message preview</h4>
+                <div className="rounded-xl bg-teal-50 p-3 sm:p-4">
+                  <div className="rounded-xl bg-white shadow-sm">{messagePreview}</div>
+                </div>
+              </section>
+            )}
+          </div>
         </div>
       </div>
-      <div className="shrink-0 space-y-3 border-t border-stone-200 bg-white px-5 py-3 sm:px-7">
+      {template && <footer className="shrink-0 space-y-3 border-t border-stone-200 bg-white px-5 py-3 sm:px-7">
         {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
         <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           {messageId && <p role="status" className="mr-auto rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-900">
@@ -232,11 +236,11 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
             <button className="min-h-11 w-full rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-600 sm:w-auto"
               type="submit" disabled={locked || !template || (template.header_type === "IMAGE" && !jobCardId)
                 || (template.callback_button && !otherProfileId.trim()) || !optedIn || !number.trim()}>
-              {sending ? "Sending…" : "Send message"}
+              {sending ? "Sending…" : "Send WhatsApp message"}
             </button>
           )}
         </div>
-      </div>
+      </footer>}
     </form>
   </dialog>;
 }

@@ -257,7 +257,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
             {p && <button type="button" className="btn btn-ghost" disabled={exportBusy} onClick={() => { void downloadProfile(); }}>
               {exportBusy ? "Preparing ZIP…" : "Download ZIP"}
             </button>}
-            {p && matchingEnabled && <button type="button" className="btn btn-ghost" onClick={() => setShowWhatsApp(true)}>Send on WhatsApp</button>}
+            {p && matchingEnabled && <button type="button" className="btn btn-primary" onClick={() => setShowWhatsApp(true)}>Send on WhatsApp</button>}
             <button className="btn btn-ghost" onClick={onClose} aria-label="Close">Close</button>
           </div>
         </div>
