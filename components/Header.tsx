@@ -7,6 +7,7 @@ const TABS = [
   { href: "/", label: "Insights" },
   { href: "/people", label: "People" },
   { href: "/matches", label: "Matches" },
+  { href: "/leaderboard", label: "Caller leaderboard" },
 ];
 
 export default function Header() {
@@ -25,7 +26,7 @@ export default function Header() {
           <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent)]" />
           <span className="font-semibold tracking-tight">sarvam-inbound</span>
         </div>
-        <nav className="flex lg:flex-col gap-1 ml-auto lg:ml-0">
+        <nav className="flex flex-wrap lg:flex-col gap-1 ml-auto lg:ml-0">
           {TABS.map((t) => (
             <Link key={t.href} href={t.href} className={"nav-link" + ((t.href === "/" ? path === "/" : path.startsWith(t.href)) ? " on" : "")}>{t.label}</Link>
           ))}
