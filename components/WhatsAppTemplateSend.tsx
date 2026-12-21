@@ -38,15 +38,19 @@ function getFieldLabels(template: Template) {
   return [];
 }
 
-export default function WhatsAppTemplateSend({ profileId, profileName, onClose }: {
+export default function WhatsAppTemplateSend({ profileId, profileName, onClose, match }: {
   profileId: string;
   profileName: string;
   onClose: () => void;
+  match?: {
+    phone: string; recipientId: string; recipientLabel: string; role: "employer" | "employee";
+    fields: string[]; onQueued: (advance: boolean) => void; remaining: number;
+  };
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const callbackRequestId = useRef<string | null>(null);
-  const [number, setNumber] = useState("");
+  const [number, setNumber] = useState(match?.phone ?? "");
   const [templateName, setTemplateName] = useState("");
   const [template, setTemplate] = useState<Template | null>(null);
   const [variables, setVariables] = useState<Record<string, string>>({});
@@ -77,6 +81,13 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.template) throw new Error(data?.error || `Could not load the approved template (HTTP ${response.status}).`);
       setTemplate(data.template);
+      if (match) {
+        const defaults = [...match.fields];
+        if (name === employerTemplateName && data.template.fields.length === 6) defaults.splice(1, 0, "");
+        if (defaults.length === data.template.fields.length) {
+          setVariables(Object.fromEntries(defaults.map((v, i) => [String(i + 1), v])));
+        }
+      }
       if (data.template.header_type !== "IMAGE") setJobCardId(null);
     } catch (err) {
       setTemplateError(err instanceof Error ? err.message : "Could not load the approved template.");
@@ -84,6 +95,17 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
       setLoading(false);
     }
   };
+
+  const initialTemplate = useRef(match ? (match.role === "employee" ? workerTemplateName : employerTemplateName) : "");
+  useEffect(() => {
+    if (initialTemplate.current) {
+      const name = initialTemplate.current;
+      initialTemplate.current = "";
+      void loadTemplate(name);
+    }
+    // Each reviewed pair mounts a fresh dialog. Never reset edits on re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const send = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -97,6 +119,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
     const uncertain = "The send could not be confirmed. Check the WhatsApp Stack inbox before sending again.";
     try {
       const callback = template.callback_button ? {
+        other_profile_id: match?.recipientId,
         recipient_role: template.name === workerTemplateName ? "worker" : "employer",
         request_id: callbackRequestId.current ??= crypto.randomUUID(),
       } : undefined;
@@ -133,6 +156,11 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
   };
 
   const locked = sending || Boolean(messageId) || sendUncertain;
+  const closeReview = () => {
+    if (sending) return;
+    if (messageId && match) match.onQueued(false);
+    else onClose();
+  };
   const fieldLabels = template ? getFieldLabels(template) : [];
   const previewText = template?.body.replace(/\{\{\s*(\d+)\s*\}\}/g, (placeholder, field: string) => (
     variables[field]?.trim() || (fieldLabels[Number(field) - 1] ? `[${fieldLabels[Number(field) - 1]}]` : placeholder)
@@ -146,19 +174,30 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
 
   return <dialog ref={dialog} aria-labelledby={titleId}
     className="fixed inset-0 m-auto max-h-[94dvh] w-[calc(100%-1.5rem)] max-w-4xl overflow-hidden rounded-2xl bg-white p-0 text-stone-900 shadow-2xl backdrop:bg-stone-950/50"
-    onCancel={(event) => { event.preventDefault(); if (!sending) onClose(); }}
+    onCancel={(event) => { event.preventDefault(); closeReview(); }}
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
     <form className="flex max-h-[94dvh] flex-col" onSubmit={send}>
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-200 px-5 py-4 sm:px-7">
         <div className="min-w-0">
           <h3 id={titleId} className="text-xl font-semibold sm:text-2xl">Send on WhatsApp</h3>
-          <p className="mt-1 truncate text-sm text-stone-600">{profileName}</p>
+          {match ? <div className="mt-1 break-words text-sm">
+            <p className="text-teal-900"><strong>To {match.role === "employee" ? "worker" : "employer"}</strong> · {match.recipientLabel}</p>
+            <p><strong>{match.role === "employee" ? "Job details from" : "Worker profile for"}</strong> {profileName}</p>
+          </div> : <p className="mt-1 truncate text-sm text-stone-600">{profileName}</p>}
         </div>
-        <button type="button" className="btn btn-ghost min-h-11" disabled={sending} onClick={onClose}>Close</button>
+        <button type="button" className="btn btn-ghost min-h-11" disabled={sending} onClick={closeReview}>Close</button>
       </header>
       <div className="min-h-0 overflow-y-auto">
+        {match && !messageId && <p className="bg-teal-50 px-5 py-3 text-sm text-teal-950 sm:px-7">
+          Check the recipient and preview the message{template?.header_type === "IMAGE" ? " and attached card" : ""} below.
+          {" "}Only {match.recipientLabel} will receive this message.
+          {match.remaining > 0 && " You’ll review the remaining messages separately."}
+        </p>}
         <div className="grid items-start gap-4 px-5 py-4 sm:px-7 md:grid-cols-[1.25fr_1fr]">
-          <fieldset className="min-w-0" disabled={locked}>
+          {match ? <div className="text-sm">
+            <span className="block text-stone-600">Message type</span>
+            <strong className="mt-2 block">{match.role === "employee" ? "Job details for a worker" : "Worker profile for an employer"}</strong>
+          </div> : <fieldset className="min-w-0" disabled={locked}>
             <legend className="mb-2 text-sm font-medium">Choose a template</legend>
             <div className="grid grid-cols-2 gap-2">
               {templateChoices.map(choice => (
@@ -170,9 +209,9 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
                 </button>
               ))}
             </div>
-          </fieldset>
+          </fieldset>}
           <label className="block min-w-0 text-sm font-medium">Recipient WhatsApp number
-            <input type="tel" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked}
+            <input type="tel" autoComplete="off" className="field mt-1.5 block min-h-11 w-full" required disabled={locked} readOnly={!!match}
               placeholder="+91 98765 43210" value={number} maxLength={40} onChange={(event) => {
                 setNumber(event.target.value);
                 setOptedIn(false);
@@ -220,12 +259,12 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose }
           {template && !messageId && <label className="mr-auto flex items-start gap-2.5 text-sm text-stone-700">
             <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-teal-700" checked={optedIn} disabled={locked}
               onChange={(event) => setOptedIn(event.target.checked)} />
-            Recipient agreed to receive WhatsApp messages.
+            {match ? match.recipientLabel + " agreed to receive WhatsApp messages." : "Recipient agreed to receive WhatsApp messages."}
           </label>}
-          {messageId ? <button className="btn btn-ghost min-h-11" type="button" onClick={onClose}>Done</button> : (
+          {messageId ? <button className="btn btn-ghost min-h-11" type="button" onClick={() => match ? match.onQueued(true) : onClose()}>{match?.remaining ? "Review next" : "Done"}</button> : (
             <button className="min-h-11 w-full rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-600 sm:w-auto"
               type="submit" disabled={locked || !template || (template.header_type === "IMAGE" && !jobCardId) || !optedIn || !number.trim()}>
-              {sending ? "Sending…" : "Send message"}
+              {sending ? "Sending…" : match ? "Send to •••• " + match.phone.slice(-4) : "Send message"}
             </button>
           )}
         </div>
