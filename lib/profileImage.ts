@@ -1,3 +1,5 @@
+import { publicRole } from "./publicRole";
+
 export type ShareableProfile = {
   name?: unknown;
   phone_number?: unknown;
@@ -75,7 +77,7 @@ export function profileImageData(profile: ShareableProfile, role: CallerRole) {
 
   return {
     title: status,
-    name: safeText(profile.name) || (hiring ? safeText(record(demand.employer).name) : "") || "Name not recorded",
+    name: hiring ? publicRole.employer : publicRole.employee,
     sections: sections.map(({ title, fields }) => ({ title, fields: fields.filter(({ value }) => value) }))
       .filter(({ fields }) => fields.length > 0),
   };

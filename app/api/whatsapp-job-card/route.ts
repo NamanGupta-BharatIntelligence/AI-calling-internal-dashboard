@@ -9,7 +9,7 @@ export async function GET(req: Request) {
     return Response.json({ success: false, error: "Invalid job card request." }, { status: 400 });
   }
   const base = `/inbound-dashboard/whatsapp/job-cards/${profile}`;
-  const response = await forward(card ? `${base}/${card}/preview` : `${base}?page=${page}`, {
+  const response = await forward(query.get("generated") === "1" ? `${base}/generated` : card ? `${base}/${card}/preview` : `${base}?page=${page}`, {
     method: "GET",
     signal: req.signal,
   });

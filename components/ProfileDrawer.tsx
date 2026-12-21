@@ -9,6 +9,7 @@ import MetaLeadForms from "@/components/MetaLeadForms";
 import ProfileAttribute from "@/components/ProfileAttribute";
 import ProfileCompletionBadge from "@/components/ProfileCompletionBadge";
 import ProfileMatching from "@/components/ProfileMatching";
+import WorkCards from "@/components/WorkCards";
 import WhatsAppTemplateSend from "@/components/WhatsAppTemplateSend";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -276,6 +277,7 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
               <div className="detail-cell"><div className="label">Best call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
               <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>
             </section>
+            {(matchingEnabled || compactDetails) && <WorkCards key={id} profileId={id}/>}
             {matchingEnabled && <ProfileMatching profileId={id} profile={p} request={request} onChange={onProfileChange} />}
             {tagsEnabled && <ProfileTags tags={p.tags || []} />}
             {!compactDetails && formDetails}
