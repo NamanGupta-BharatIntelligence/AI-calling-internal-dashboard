@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import ProfileDrawer from "@/components/ProfileDrawer";
+import WhatsAppTemplateSend from "@/components/WhatsAppTemplateSend";
 import { inboundApi } from "@/lib/inbound";
 import type { api } from "@/lib/api";
 
@@ -69,7 +70,125 @@ function Requirements({ person, open }: { person: Person; open: () => void }) {
   </section>;
 }
 
-function Profiles({ rows, origin, search, setSearch, open }: {
+function personLabel(p: Person) {
+  return (p.name || (p.caller_type === "employee" ? "Worker" : "Employer")) + " · •••• " + p.phone_suffix;
+}
+
+function sharedItem(p: Person) {
+  return p.caller_type === "employee" ? "Worker profile" : "Job details";
+}
+
+function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: {
+  choices: Person[];
+  people: Person[]; origin: Person | null; only: boolean; toggle: () => void;
+  clear: () => void; remove: (id: string) => void;
+}) {
+  const [target, setTarget] = useState<Person | null>(null);
+  const [review, setReview] = useState(false);
+  const [reverse, setReverse] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState<{phone: string; person: Person; owner: Person; recipient: Person} | null>(null);
+  const counterpart = origin || target;
+  const role = people[0].caller_type;
+  async function prepare(person: Person) {
+    if (!counterpart) return;
+    const recipient = reverse ? counterpart : person;
+    const owner = reverse ? person : counterpart;
+    setBusy(true);
+    setError("");
+    try {
+      const data = await inboundApi<{profile: {phone_number: string}}>({ action: "detail", scope: "people", profile_id: recipient.profile_id });
+      const phone = data.profile?.phone_number;
+      if (!phone || !recipient.phone_suffix || !phone.replace(/\D/g, "").endsWith(recipient.phone_suffix)) {
+        throw new Error("Cannot verify this recipient’s phone number. Review their profile first.");
+      }
+      setDraft({ phone, owner, person, recipient });
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not prepare message."); }
+    finally { setBusy(false); }
+  }
+  function defaults(recipient: Person, owner: Person) {
+    const job = recipient.caller_type === "employer" ? recipient : owner;
+    const worker = recipient.caller_type === "employee" ? recipient : owner;
+    const terms = (job.options?.length ?? 0) > 1 ? null : job.terms;
+    const skill = terms?.skills.join(", ") || "";
+    const city = terms?.locations.join(", ") || "";
+    return recipient.caller_type === "employee"
+      ? [worker.name || "", value(worker, "locations"), value(worker, "skills"), skill, city, value({...job, terms}, "wage"), job.name || ""]
+      : [job.name || "", skill, terms?.details?.Workers || "", city, "1"];
+  }
+  return <section className="sticky top-2 z-10 rounded-xl border border-teal-200 bg-white p-3 shadow-md">
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <strong className="text-teal-900">{people.length} selected</strong>
+      <button aria-pressed={only} onClick={toggle} disabled={busy}>{only ? "Show all" : "Show selected"}</button>
+      <button className="muted" onClick={clear} disabled={busy}>Clear</button>
+      <button className="ml-auto rounded-lg bg-teal-800 px-4 py-2 font-semibold text-white" disabled={busy}
+        onClick={() => { setReview(!review); setError(""); }}>{review ? "Close review" : "Prepare WhatsApp messages"}</button>
+    </div>
+    {review && <div className="mt-3 space-y-3 border-t border-stone-200 pt-3 text-sm">
+      {!origin && <label className="block">Choose one {role === "employee" ? "employer" : "worker"} to pair with your selection. Then choose who receives the messages.
+        <select className="field mt-1 block w-full" disabled={busy} value={target?.profile_id || ""}
+          onChange={e => setTarget(choices.find(p => p.profile_id === e.target.value) || null)}>
+          <option value="">Select a profile</option>
+          {choices.map(p => <option key={p.profile_id} value={p.profile_id}>{p.name || "Unnamed"} · {p.phone_suffix} · {value(p,"skills")} {value(p,"locations")}</option>)}
+        </select>
+      </label>}
+      {counterpart && <>
+        <fieldset disabled={busy}>
+          <legend className="mb-2 font-semibold">Who should receive the WhatsApp messages?</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[false, true].map(toOne => {
+              const recipient = toOne ? counterpart : people[0];
+              const many = !toOne && people.length > 1;
+              const worker = recipient.caller_type === "employee";
+              return <label key={String(toOne)} className={"flex items-start gap-2 cursor-pointer rounded-lg border p-3 " +
+                (reverse === toOne ? "border-teal-600 bg-teal-50" : "border-stone-200")}>
+                <input type="radio" name="whatsapp-direction" checked={reverse === toOne}
+                  className="mt-1 accent-teal-700" onChange={() => setReverse(toOne)}/>
+                <span className="min-w-0 break-words">
+                  <strong className="block">{many ? people.length + " selected " + (worker ? "workers" : "employers") : personLabel(recipient)}</strong>
+                  {worker ? "Send job details to " : "Send worker profiles to "}{many ? "each selected " : "this "}{worker ? "worker" : "employer"}.
+                </span>
+              </label>;
+            })}
+          </div>
+        </fieldset>
+        <p className="text-sm text-stone-700" role="status">
+          {people.length === 1 ? "Review the message below." : reverse
+            ? "The same person will receive a separate message for each selection."
+            : "Each selected person will receive their own message."}{" "}
+          Review and send each message individually. Opening a preview sends nothing.
+        </p>
+        <div className="max-h-[28vh] overflow-auto divide-y divide-stone-100">{people.map(p =>
+          <div key={p.profile_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="min-w-0 break-words">
+              <div><span className="muted">To </span><strong>{personLabel(reverse ? counterpart : p)}</strong></div>
+              <div>Sharing · {sharedItem(reverse ? p : counterpart)} · {personLabel(reverse ? p : counterpart)}</div>
+            </div>
+            <button className="btn btn-ghost shrink-0" disabled={busy} onClick={() => void prepare(p)}>Preview message</button>
+          </div>)}</div>
+      </>}
+      {busy && <p role="status">Loading profile details…</p>}
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+    </div>}
+    {draft && <WhatsAppTemplateSend key={draft.person.profile_id} profileId={draft.owner.profile_id}
+      profileName={personLabel(draft.owner)}
+      onClose={() => setDraft(null)} match={{
+        phone: draft.phone, recipientId: draft.recipient.profile_id, role: draft.recipient.caller_type,
+        recipientLabel: personLabel(draft.recipient),
+        fields: defaults(draft.recipient, draft.owner), remaining: people.length - 1,
+        onQueued: (advance) => {
+          const next = people.find(p => p.profile_id !== draft.person.profile_id);
+          remove(draft.person.profile_id);
+          setDraft(null);
+          if (advance && next) void prepare(next);
+        },
+      }}/>}
+  </section>;
+}
+
+function Profiles({ rows, origin, choices, search, setSearch, open }: {
+  choices: Person[];
   rows: Person[]; origin: Person | null; search: string; setSearch: (text: string) => void; open: (p: Person) => void;
 }) {
   const [filters, setFilters] = useState<Field[]>([]);
@@ -119,11 +238,14 @@ function Profiles({ rows, origin, search, setSearch, open }: {
     <div className="flex gap-2 flex-wrap items-center text-xs">
       <span className="muted" role="status">{visible.length} of {rows.length} profiles</span>
       {filters.map(k => <button key={k} className={"px-2 py-1 rounded-full " + colors[k]} onClick={() => toggle(k)}>{label(k)} ×</button>)}
-      {selected.size > 0 && <>
-        <button aria-pressed={only} className="ml-auto font-semibold text-teal-800" onClick={() => setOnly(!only)}>{only ? "Show all" : "Show selected"} ({selected.size})</button>
-        <button className="muted underline" onClick={clear}>Clear selection</button>
-      </>}
     </div>
+    {selected.size > 0 && <SelectionBar choices={choices} people={rows.filter(p => selected.has(p.profile_id))} origin={origin}
+      only={only} toggle={() => setOnly(!only)} clear={clear} remove={id => {
+        const next = new Set(selected);
+        next.delete(id);
+        setSelected(next);
+        if (!next.size) setOnly(false);
+      }}/>}
     {origin && fields.some(k => value(origin, k)) && rows.length > 0 && !rows.some(hasMatch) &&
       <p className="text-sm muted">No confirmed overlap yet. Profiles are available for manual review.</p>}
     {!ordered.length ? <div className="panel p-6 text-center text-sm">No profiles found. {rows.length > 0 && <button onClick={reset} className="underline text-teal-800">Reset filters</button>}</div> :
@@ -195,6 +317,7 @@ export default function Matches() {
     {result?.key !== key ? <p role="status">Loading profiles…</p> : result.error ?
       <p role="alert">{result.error} <button className="underline" onClick={() => refresh(v => v + 1)}>Retry</button></p> :
       <Profiles key={id || role} rows={origin ? rows : rows.filter(p => p.caller_type === role)} origin={origin}
+        choices={origin ? [] : rows.filter(p => p.caller_type !== role)}
         search={origin ? candidateSearch : directorySearch} setSearch={origin ? setCandidateSearch : setDirectorySearch}
         open={p => { if (origin) setDrawer(p.profile_id); else { setCandidateSearch(""); setOrigin(p); } }}/>}
     <ProfileDrawer id={drawer} onClose={close} request={request} compactDetails
