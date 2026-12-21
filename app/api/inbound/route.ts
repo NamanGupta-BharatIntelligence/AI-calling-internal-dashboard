@@ -3,7 +3,7 @@ import { forward } from "@/lib/backend";
 const APP_ID = "wage-map-in-82625987-95c1";
 const ACTIONS = new Set([
   "overview", "leaderboard", "people", "people_skills", "people_filter_options", "detail", "tags", "create_tag", "add_tag", "remove_tag",
-  "matching_candidates", "caller_profiles", "set_profile_caller_type",
+  "matching_candidates", "caller_profiles", "set_profile_caller_type", "work_matches",
   "calls_summary", "calls_page", "calls_trends", "call_detail",
 ]);
 
