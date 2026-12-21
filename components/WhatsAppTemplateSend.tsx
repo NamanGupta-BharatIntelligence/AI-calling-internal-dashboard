@@ -20,6 +20,7 @@ type Template = {
 
 const employerTemplateName = "employer_profile_matches_hi";
 const workerTemplateName = "worker_job_match";
+const enquiryTemplate = "job_enquiry_status_update";
 const employerFieldLabels = [
   "रोज़गार प्रदाता का नाम", "काम", "कितने कामगार चाहिए", "काम की जगह", "कितने कामगार मिले",
 ];
@@ -29,6 +30,7 @@ const workerFieldLabels = [
 const templateChoices = [
   { name: employerTemplateName, label: "Employer", description: "Share worker profiles" },
   { name: workerTemplateName, label: "Worker", description: "Share a job match" },
+  { name: enquiryTemplate, label: "Worker enquiry", description: "Company requested a call" },
 ];
 
 function getFieldLabels(template: Template) {
@@ -77,6 +79,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
   const loadTemplate = async (name: string) => {
     setJobCardId(null);
     setTemplateName(name);
+    setOptedIn(false);
     setTemplateError("");
     setError("");
     setTemplate(null);
@@ -87,11 +90,14 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.template) throw new Error(data?.error || `Could not load the approved template (HTTP ${response.status}).`);
       const card = match?.sourceCard;
+      if (name === enquiryTemplate && (data.template.header_type !== "IMAGE" || data.template.fields?.length !== 0 || !data.template.callback_button)) {
+        throw new Error("Check the job enquiry image template and Call button.");
+      }
       if (card && data.template.header_type !== "IMAGE") throw new Error("This template cannot include the selected profile card.");
       if (card) setJobCardId(card.id);
       setTemplate(data.template);
       const initial: Record<string, string> = {};
-      if (match) {
+      if (match && name !== enquiryTemplate) {
         const defaults = [...match.fields];
         const facts = card?.facts;
         if (facts?.role === "employer" && name === workerTemplateName) {
@@ -145,7 +151,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
     try {
       const callback = template.callback_button ? {
         other_profile_id: match?.recipientId,
-        recipient_role: template.name === workerTemplateName ? "worker" : "employer",
+        recipient_role: template.name === employerTemplateName ? "employer" : "worker",
         request_id: callbackRequestId.current ??= crypto.randomUUID(),
       } : undefined;
       const response = await fetch("/api/whatsapp-template", {
@@ -220,13 +226,13 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
           {match.remaining > 0 && " You’ll review the remaining messages separately."}
         </p>}
         <div className="grid items-start gap-4 px-5 py-4 sm:px-7 md:grid-cols-[1.25fr_1fr]">
-          {match ? <div className="text-sm">
+          {match?.role === "employer" ? <div className="text-sm">
             <span className="block text-stone-600">Message type</span>
-            <strong className="mt-2 block">{match.role === "employee" ? "Job details for a worker" : "Worker profile for an employer"}</strong>
+            <strong className="mt-2 block">Worker profile for an employer</strong>
           </div> : <fieldset className="min-w-0" disabled={locked}>
             <legend className="mb-2 text-sm font-medium">Choose a template</legend>
             <div className="grid grid-cols-2 gap-2">
-              {templateChoices.map(choice => (
+              {templateChoices.filter(choice => !match || choice.name !== employerTemplateName).map(choice => (
                 <button key={choice.name} type="button" aria-pressed={templateName === choice.name} aria-disabled={loading}
                   className="btn btn-ghost flex min-h-16 min-w-0 flex-col justify-center gap-0.5 text-left aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900"
                   onClick={() => { if (!loading && templateName !== choice.name) void loadTemplate(choice.name); }}>
@@ -271,7 +277,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
               </section>
             ) : templateName && (!template || template.header_type === "IMAGE") ? (
               <WhatsAppJobCardUpload key={templateName} profileId={profileId} openingKey={match?.openingKey} onJobCardSelected={setJobCardId} disabled={locked || !template}
-                recipientRole={templateName===workerTemplateName?"employee":"employer"}
+                recipientRole={templateName===employerTemplateName?"employer":"employee"}
                 onFacts={f=>{
                   if(f.role!=="employer"||templateName!==workerTemplateName)return;
                   setVariables(old=>({...old,"4":f.skills.join(", "),"5":cardLocation(f),
@@ -299,6 +305,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
             <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-teal-700" checked={optedIn} disabled={locked}
               onChange={(event) => setOptedIn(event.target.checked)} />
             {match ? match.recipientLabel + " agreed to receive WhatsApp messages." : "Recipient agreed to receive WhatsApp messages."}
+            {templateName === enquiryTemplate && " I confirmed the employer requested a call."}
           </label>}
           {messageId ? <button className="btn btn-ghost min-h-11" type="button" onClick={() => match ? match.onQueued(true) : onClose()}>{match?.remaining ? "Review next" : "Done"}</button> : (
             <button className="min-h-11 w-full rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-600 sm:w-auto"

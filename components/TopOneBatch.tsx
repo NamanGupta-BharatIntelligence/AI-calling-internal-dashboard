@@ -10,7 +10,7 @@ type Pair = {
   key:string; facts:CardFacts; skills:string; city:string; eligible:boolean; strength:string;
   skip?:string; match_id?:string;
 };
-const template = "worker_job_match";
+const enquiry = "job_enquiry_status_update";
 async function request(url:string, init?:RequestInit) {
   const response=await fetch(url,{cache:"no-store",...init});
   const body=await response.json();
@@ -30,7 +30,7 @@ async function saveCard(pair:Pair) {
   return (await request("/api/whatsapp-job-card",{method:"POST",body:form})).job_card.id;
 }
 
-async function send(pair:Pair, card:string, callback:boolean) {
+async function send(pair:Pair, card:string, callback:boolean, template:string) {
   const id=pair.profile_id;
   const {profile}=await inboundApi<{profile:{phone_number:string}}>({action:"detail",scope:"people",profile_id:id});
   const phone=profile.phone_number;
@@ -40,7 +40,7 @@ async function send(pair:Pair, card:string, callback:boolean) {
   const payload={
     bulk_match_id:pair.match_id, profile_id:pair.owner, recipient_profile_id:id,
     phone, template_name:template, job_card_id:card, recipient_opted_in:true,
-    variables:Object.fromEntries(fields.map((v,i)=>[String(i+1),v])),
+    variables:template===enquiry?{}:Object.fromEntries(fields.map((v,i)=>[String(i+1),v])),
     callback:callback?{recipient_role:"worker",other_profile_id:id,request_id:crypto.randomUUID()}:undefined,
   };
   try {
@@ -54,6 +54,7 @@ async function send(pair:Pair, card:string, callback:boolean) {
 }
 
 export default function TopOneBatch(){
+  const [template,setTemplate]=useState("worker_job_match");
   const dialog=useRef<HTMLDialogElement>(null);
   const stop=useRef(false);
   const [rows,setRows]=useState<Pair[]>([]);
@@ -82,7 +83,7 @@ export default function TopOneBatch(){
     const cards=new Map<string,string>();
     try{
       const {template:t}=await request("/api/whatsapp-template?name="+template);
-      if(t?.header_type!=="IMAGE" || t.fields.join(",")!=="1,2,3,4,5,6,7") throw new Error("Check the approved WhatsApp template.");
+      if(t?.header_type!=="IMAGE" || t.fields?.join(",")!==(template===enquiry?"":"1,2,3,4,5,6,7") || (template===enquiry&&!t.callback_button)) throw new Error("Check the approved WhatsApp template.");
       if(stop.current){setNote("Stopped");return;}
       const confirmed=await inboundApi<{data:Pair[]}>({action:"work_matches",top_one:true,
         confirm_pairs:Object.fromEntries(chosen.map(p=>[p.profile_id,p.key]))});
@@ -100,7 +101,7 @@ export default function TopOneBatch(){
           cards.set(p.key,card);
           if(stop.current){update("Stopped");break;}
           update("Sending…");
-          const result=await send(p,card,!!t.callback_button);
+          const result=await send(p,card,!!t.callback_button,template);
           update(result);
           if(result.startsWith("Unconfirmed")){stop.current=true;break;}
         }catch(e){update(e instanceof Error?e.message:"Failed");}
@@ -114,7 +115,13 @@ export default function TopOneBatch(){
     <dialog ref={dialog} onCancel={e=>{if(busy)e.preventDefault();}} className="m-auto w-[95vw] max-w-5xl rounded-xl p-5 backdrop:bg-black/40">
       <div className="flex justify-between items-center"><h2 className="text-lg font-semibold">One job per employee</h2>
         <button disabled={busy} className="btn btn-ghost" onClick={()=>dialog.current?.close()}>Close</button></div>
-      <p className="text-sm my-3">All employees, regardless of filters. Each selected employee receives only their first recommended employer’s job card. Names in messages use कामगार and रोज़गार प्रदाता.</p>
+      <p className="text-sm my-3">All employees, regardless of filters. Each selected employee receives only their first recommended employer’s job card.</p>
+      <label className="block text-sm mb-3">Employee template
+        <select className="field ml-2" value={template} disabled={locked} onChange={e=>{setTemplate(e.target.value);setConsent(false);}}>
+          <option value="worker_job_match">Job match · job details and image</option>
+          <option value={enquiry}>Job enquiry · employer requested a call</option>
+        </select>
+      </label>
       <div className="flex gap-3 flex-wrap items-center text-sm">
         <button className="btn btn-ghost" disabled={locked} onClick={()=>choose(rows.filter(p=>!p.skip && p.eligible).map(p=>p.profile_id))}>Select eligible</button>
         <button disabled={locked} onClick={()=>choose([])}>Clear</button>
@@ -130,7 +137,7 @@ export default function TopOneBatch(){
           <td className={!p.eligible?"text-amber-800":""}>{status[p.profile_id]||p.skip||p.strength}</td>
         </tr>)}</tbody></table></div>
       <p role="status" className="text-sm my-2">{note}</p>
-      <label className="block text-sm mb-3"><input type="checkbox" disabled={locked||!chosen.length} checked={consent} onChange={e=>setConsent(e.target.checked)}/> I reviewed these matches and confirmed WhatsApp opt-in for every selected employee.</label>
+      <label className="block text-sm mb-3"><input type="checkbox" disabled={locked||!chosen.length} checked={consent} onChange={e=>setConsent(e.target.checked)}/> I reviewed these matches and confirmed WhatsApp opt-in for every selected employee.{template===enquiry && " I confirmed each employer requested a call."}</label>
       {busy && started?<button className="btn btn-ghost" onClick={()=>{stop.current=true;setNote("Stopping after the current operation…");}}>Stop batch</button>:
         <button className="btn btn-primary" disabled={locked||!consent||!chosen.length} onClick={run}>Save matches and send to {chosen.length} employees</button>}
     </dialog>
