@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import Image from "next/image";
+import type { SharedCard } from "@/components/WorkCards";
 import WhatsAppJobCardUpload from "@/components/WhatsAppJobCardUpload";
+import { cardWage } from "@/lib/workCard";
+import { publicRole } from "@/lib/publicRole";
 
 type Template = {
   name: string;
@@ -17,10 +21,10 @@ type Template = {
 const employerTemplateName = "employer_profile_matches_hi";
 const workerTemplateName = "worker_job_match";
 const employerFieldLabels = [
-  "नियोक्ता का नाम", "काम", "कितने कामगार चाहिए", "काम की जगह", "कितने कामगार मिले",
+  "रोज़गार प्रदाता का नाम", "काम", "कितने कामगार चाहिए", "काम की जगह", "कितने कामगार मिले",
 ];
 const workerFieldLabels = [
-  "कामगार का नाम", "जहाँ काम ढूँढ रहे हैं", "किस तरह का काम ढूँढ रहे हैं", "काम", "काम की जगह", "मज़दूरी", "नियोक्ता",
+  "कामगार का नाम", "जहाँ काम ढूँढ रहे हैं", "किस तरह का काम ढूँढ रहे हैं", "काम", "काम की जगह", "मज़दूरी", "रोज़गार प्रदाता",
 ];
 const templateChoices = [
   { name: employerTemplateName, label: "Employer", description: "Share worker profiles" },
@@ -43,7 +47,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
   profileName: string;
   onClose: () => void;
   match?: {
-    phone: string; recipientId: string; recipientLabel: string; role: "employer" | "employee";
+    sourceCard?: SharedCard | null; phone: string; recipientId: string; recipientLabel: string; role: "employer" | "employee";
     fields: string[]; onQueued: (advance: boolean) => void; remaining: number;
   };
 }) {
@@ -70,6 +74,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
   }, []);
 
   const loadTemplate = async (name: string) => {
+    setJobCardId(null);
     setTemplateName(name);
     setTemplateError("");
     setError("");
@@ -80,14 +85,27 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
       const response = await fetch(`/api/whatsapp-template?name=${encodeURIComponent(name)}`, { cache: "no-store" });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.template) throw new Error(data?.error || `Could not load the approved template (HTTP ${response.status}).`);
+      const card = match?.sourceCard;
+      if (card && data.template.header_type !== "IMAGE") throw new Error("This template cannot include the selected profile card.");
+      if (card) setJobCardId(card.id);
       setTemplate(data.template);
+      const initial: Record<string, string> = {};
       if (match) {
         const defaults = [...match.fields];
+        const facts = card?.facts;
+        if (facts?.role === "employer" && name === workerTemplateName) {
+          defaults.splice(3,3,facts.skills.join(", "),facts.locations.join(", "),facts.wage ? cardWage(facts) : "");
+        }
         if (name === employerTemplateName && data.template.fields.length === 6) defaults.splice(1, 0, "");
         if (defaults.length === data.template.fields.length) {
-          setVariables(Object.fromEntries(defaults.map((v, i) => [String(i + 1), v])));
+          defaults.forEach((value, i) => { initial[String(i + 1)] = value; });
         }
       }
+      if (name === workerTemplateName) {
+        initial["1"] = publicRole.employee;
+        initial["7"] = publicRole.employer;
+      } else if (name === employerTemplateName) initial["1"] = publicRole.employer;
+      setVariables(initial);
       if (data.template.header_type !== "IMAGE") setJobCardId(null);
     } catch (err) {
       setTemplateError(err instanceof Error ? err.message : "Could not load the approved template.");
@@ -128,6 +146,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           profile_id: profileId,
+          recipient_profile_id: match?.recipientId,
           phone: number.trim(),
           template_name: template.name,
           job_card_id: template.header_type === "IMAGE" ? jobCardId : undefined,
@@ -236,8 +255,21 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
             </fieldset>}
           </div>
           <div className="min-w-0 border-t border-stone-200 bg-stone-50 px-5 py-4 sm:px-7 md:border-t-0 md:border-l">
-            {templateName && (!template || template.header_type === "IMAGE") ? (
-              <WhatsAppJobCardUpload profileId={profileId} onJobCardSelected={setJobCardId} disabled={locked || !template}
+            {match?.sourceCard ? (
+              <section aria-label="Message preview" className="rounded-xl bg-teal-50 p-3">
+                <h4 className="mb-2 text-sm font-semibold">Sharing {profileName} with {match.recipientLabel}</h4>
+                <Image unoptimized referrerPolicy="no-referrer" src={match.sourceCard.preview} width={1080} height={1350}
+                  className="mx-auto h-auto w-full max-w-xs rounded-lg" alt="Attached profile card"/>
+                <div className="rounded-xl bg-white shadow-sm">{messagePreview}</div>
+              </section>
+            ) : templateName && (!template || template.header_type === "IMAGE") ? (
+              <WhatsAppJobCardUpload key={templateName} profileId={profileId} onJobCardSelected={setJobCardId} disabled={locked || !template}
+                recipientRole={templateName===workerTemplateName?"employee":"employer"}
+                onFacts={f=>{
+                  if(f.role!=="employer"||templateName!==workerTemplateName)return;
+                  setVariables(old=>({...old,"4":f.skills.join(", "),"5":f.locations.join(", "),
+                    "6":f.wage?cardWage(f):""}));
+                }}
                 messagePreview={messagePreview} />
             ) : template && (
               <section aria-label="Message preview">
@@ -264,7 +296,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
           {messageId ? <button className="btn btn-ghost min-h-11" type="button" onClick={() => match ? match.onQueued(true) : onClose()}>{match?.remaining ? "Review next" : "Done"}</button> : (
             <button className="min-h-11 w-full rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-600 sm:w-auto"
               type="submit" disabled={locked || !template || (template.header_type === "IMAGE" && !jobCardId) || !optedIn || !number.trim()}>
-              {sending ? "Sending…" : match ? "Send to •••• " + match.phone.slice(-4) : "Send message"}
+              {sending ? "Sending…" : match ? "Send to •••• " + match.phone.slice(-4) : "Send WhatsApp message"}
             </button>
           )}
         </div>

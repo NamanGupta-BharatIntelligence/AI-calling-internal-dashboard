@@ -1,6 +1,9 @@
 ﻿"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import WorkCards from "@/components/WorkCards";
+import TopOneBatch from "@/components/TopOneBatch";
+import { publicRole } from "@/lib/publicRole";
 import ProfileDrawer from "@/components/ProfileDrawer";
 import WhatsAppTemplateSend from "@/components/WhatsAppTemplateSend";
 import { inboundApi } from "@/lib/inbound";
@@ -85,7 +88,8 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
 }) {
   const [target, setTarget] = useState<Person | null>(null);
   const [review, setReview] = useState(false);
-  const [reverse, setReverse] = useState(false);
+  const [direction, setReverse] = useState(false);
+  const sendToOne = !!origin || direction;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<{phone: string; person: Person; owner: Person; recipient: Person} | null>(null);
@@ -93,8 +97,8 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
   const role = people[0].caller_type;
   async function prepare(person: Person) {
     if (!counterpart) return;
-    const recipient = reverse ? counterpart : person;
-    const owner = reverse ? person : counterpart;
+    const recipient = sendToOne ? counterpart : person;
+    const owner = sendToOne ? person : counterpart;
     setBusy(true);
     setError("");
     try {
@@ -110,16 +114,16 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
   function defaults(recipient: Person, owner: Person) {
     const job = recipient.caller_type === "employer" ? recipient : owner;
     const worker = recipient.caller_type === "employee" ? recipient : owner;
-    const terms = (job.options?.length ?? 0) > 1 ? null : job.terms;
+    const terms = !origin && (job.options?.length ?? 0) > 1 ? null : job.terms;
     const skill = terms?.skills.join(", ") || "";
     const city = terms?.locations.join(", ") || "";
     return recipient.caller_type === "employee"
-      ? [worker.name || "", value(worker, "locations"), value(worker, "skills"), skill, city, value({...job, terms}, "wage"), job.name || ""]
-      : [job.name || "", skill, terms?.details?.Workers || "", city, "1"];
+      ? [publicRole.employee, value(worker, "locations"), value(worker, "skills"), skill, city, value({...job, terms}, "wage"), publicRole.employer]
+      : [publicRole.employer, skill, terms?.details?.Workers || "", city, "1"];
   }
   return <section className="sticky top-2 z-10 rounded-xl border border-teal-200 bg-white p-3 shadow-md">
     <div className="flex flex-wrap items-center gap-3 text-sm">
-      <strong className="text-teal-900">{people.length} selected</strong>
+      <strong className="text-teal-900">{people.length} selected {origin && (role === "employee" ? "worker" : "employer") + (people.length === 1 ? "" : "s")}{origin && " for " + personLabel(origin)}</strong>
       <button aria-pressed={only} onClick={toggle} disabled={busy}>{only ? "Show all" : "Show selected"}</button>
       <button className="muted" onClick={clear} disabled={busy}>Clear</button>
       <button className="ml-auto rounded-lg bg-teal-800 px-4 py-2 font-semibold text-white" disabled={busy}
@@ -134,7 +138,7 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
         </select>
       </label>}
       {counterpart && <>
-        <fieldset disabled={busy}>
+        {!origin && <fieldset disabled={busy}>
           <legend className="mb-2 font-semibold">Who should receive the WhatsApp messages?</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {[false, true].map(toOne => {
@@ -142,8 +146,8 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
               const many = !toOne && people.length > 1;
               const worker = recipient.caller_type === "employee";
               return <label key={String(toOne)} className={"flex items-start gap-2 cursor-pointer rounded-lg border p-3 " +
-                (reverse === toOne ? "border-teal-600 bg-teal-50" : "border-stone-200")}>
-                <input type="radio" name="whatsapp-direction" checked={reverse === toOne}
+                (sendToOne === toOne ? "border-teal-600 bg-teal-50" : "border-stone-200")}>
+                <input type="radio" name="whatsapp-direction" checked={sendToOne === toOne}
                   className="mt-1 accent-teal-700" onChange={() => setReverse(toOne)}/>
                 <span className="min-w-0 break-words">
                   <strong className="block">{many ? people.length + " selected " + (worker ? "workers" : "employers") : personLabel(recipient)}</strong>
@@ -152,9 +156,9 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
               </label>;
             })}
           </div>
-        </fieldset>
+        </fieldset>}
         <p className="text-sm text-stone-700" role="status">
-          {people.length === 1 ? "Review the message below." : reverse
+          {people.length === 1 ? "Review the message below." : sendToOne
             ? "The same person will receive a separate message for each selection."
             : "Each selected person will receive their own message."}{" "}
           Review and send each message individually. Opening a preview sends nothing.
@@ -162,8 +166,8 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
         <div className="max-h-[28vh] overflow-auto divide-y divide-stone-100">{people.map(p =>
           <div key={p.profile_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div className="min-w-0 break-words">
-              <div><span className="muted">To </span><strong>{personLabel(reverse ? counterpart : p)}</strong></div>
-              <div>Sharing · {sharedItem(reverse ? p : counterpart)} · {personLabel(reverse ? p : counterpart)}</div>
+              <div><span className="muted">To </span><strong>{personLabel(sendToOne ? counterpart : p)}</strong></div>
+              <div>Sharing · {sharedItem(sendToOne ? p : counterpart)} · {personLabel(sendToOne ? p : counterpart)}</div>
             </div>
             <button className="btn btn-ghost shrink-0" disabled={busy} onClick={() => void prepare(p)}>Preview message</button>
           </div>)}</div>
@@ -217,6 +221,7 @@ function Profiles({ rows, origin, choices, search, setSearch, open }: {
   const top = origin ? visible.filter(p => p.checks?.skills && p.checks.locations !== false && p.checks.wage !== false).slice(0, 3) : [];
   const ordered = top.length ? [...top, ...visible.filter(p => !top.includes(p))] : visible;
   const reset = () => { setOnly(false); setFilters([]); setSearch(""); };
+  const selectedPeople = rows.filter(p => selected.has(p.profile_id));
   const clear = () => { setOnly(false); setSelected(new Set()); };
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
@@ -237,9 +242,12 @@ function Profiles({ rows, origin, choices, search, setSearch, open }: {
     </div>
     <div className="flex gap-2 flex-wrap items-center text-xs">
       <span className="muted" role="status">{visible.length} of {rows.length} profiles</span>
+      {!!top.length && !only && <button className="btn btn-ghost" onClick={() => setSelected(new Set(top.map(p => p.profile_id)))}>
+        Select top {top.length}
+      </button>}
       {filters.map(k => <button key={k} className={"px-2 py-1 rounded-full " + colors[k]} onClick={() => toggle(k)}>{label(k)} ×</button>)}
     </div>
-    {selected.size > 0 && <SelectionBar choices={choices} people={rows.filter(p => selected.has(p.profile_id))} origin={origin}
+    {selectedPeople.length > 0 && <SelectionBar choices={choices} people={selectedPeople} origin={origin}
       only={only} toggle={() => setOnly(!only)} clear={clear} remove={id => {
         const next = new Set(selected);
         next.delete(id);
@@ -254,7 +262,7 @@ function Profiles({ rows, origin, choices, search, setSearch, open }: {
           const checked = selected.has(p.profile_id);
           const tags = fields.filter(k => matches(p, k));
           return <div key={p.profile_id}>
-            {top.length > 0 && (i === 0 || i === top.length) && <h3 className="px-4 py-2 bg-stone-50 text-xs font-semibold text-stone-600">{i ? "Other profiles" : "Top " + top.length + (top.length === 1 ? " match" : " matches")}</h3>}
+            {top.length > 0 && (i === 0 || i === top.length) && <h3 className="px-4 py-2 bg-stone-50 text-xs font-semibold text-stone-600">{i ? "Other profiles" : "Top " + top.length + (top.length === 1 ? " recommendation" : " recommendations")}</h3>}
             <div className={"flex items-center gap-3 pl-4 pr-3 hover:bg-stone-50 " + (checked ? "bg-teal-50" : "")}>
               <input type="checkbox" className="size-4 accent-teal-700 shrink-0" aria-label={"Select " + (p.name || "profile") + " " + p.phone_suffix} checked={checked}
                 onChange={() => {
@@ -289,33 +297,54 @@ export default function Matches() {
   const [directorySearch, setDirectorySearch] = useState("");
   const [drawer, setDrawer] = useState<string | null>(null);
   const [version, refresh] = useState(0);
-  const [result, setResult] = useState<{ key: string; rows: Person[]; error?: string }>();
+  const [result, setResult] = useState<{ key: string; owner?: string; rows: Person[]; error?: string }>();
   const close = useCallback(() => setDrawer(null), []);
   const id = origin?.profile_id;
   const key = (id || "directory") + version;
   useEffect(() => {
     let active = true;
-    inboundApi<{data: Person[]}>({ action: "work_matches", profile_id: id })
-      .then(({ data }) => { if (active) setResult({ key, rows: data }); })
-      .catch(e => { if (active) setResult({ key, rows: [], error: e.message }); });
+    inboundApi<{data: Person[]; origin?: Person}>({ action: "work_matches", profile_id: id })
+      .then(({ data, origin: latest }) => {
+        if (!active) return;
+        if (latest && latest.profile_id === id) setOrigin(latest);
+        setResult({ key, owner: id, rows: data });
+      })
+      .catch(e => { if (active) setResult({ key, owner: id, rows: [], error: e.message }); });
     return () => { active = false; };
   }, [id, key]);
-  const rows = result?.key === key ? result.rows : [];
+  // Keep the selection mounted while the same owner's rankings refresh.
+  const visibleResult = result?.key === key || (id && result?.owner === id && !result.error) ? result : undefined;
+  const rows = visibleResult?.rows ?? [];
   const [candidateSearch, setCandidateSearch] = useState("");
   const opposite = role === "employee" ? "Employers" : "Employees";
   return <div className="space-y-5">
     <h1 className="text-2xl font-semibold">Matches</h1>
     {origin ? <>
       <button className="text-teal-700 text-sm font-medium" onClick={() => setOrigin(null)}>← Back to {labels[role]}</button>
-      <Requirements person={origin} open={() => setDrawer(origin.profile_id)}/>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-w-0 space-y-3">
+          <Requirements person={origin} open={() => setDrawer(origin.profile_id)}/>
+        </div>
+        <aside className="panel space-y-3 p-4 text-sm">
+          <h2 className="font-semibold text-teal-900">WhatsApp recipient</h2>
+          <strong className="block">{personLabel(origin)}</strong>
+          <p>Select {origin.caller_type === "employee" ? "employers" : "workers"} below. Each selected {origin.caller_type === "employee" ? "job" : "worker profile"} goes to this recipient in a separate message.</p>
+          <p className="muted">Review each card before sending.</p>
+          <details>
+            <summary className="cursor-pointer text-teal-800">View recipient profile card (not sent)</summary>
+            <WorkCards key={origin.profile_id} profileId={origin.profile_id} onDetailsChange={() => refresh(v => v + 1)} />
+          </details>
+        </aside>
+      </div>
       <h2 className="text-lg font-semibold">{opposite}</h2>
     </> : <div className="flex flex-wrap gap-2">
       {(["employee", "employer"] as const).map(r => <button key={r} aria-pressed={role === r}
         className={"rounded-lg px-4 py-2 text-sm font-medium " + (role === r ? "bg-teal-800 text-white" : "panel")}
         onClick={() => { setRole(r); setDirectorySearch(""); }}>{labels[r]} · {rows.filter(p => p.caller_type === r).length}</button>)}
+      {role === "employee" && <TopOneBatch/>}
     </div>}
-    {result?.key !== key ? <p role="status">Loading profiles…</p> : result.error ?
-      <p role="alert">{result.error} <button className="underline" onClick={() => refresh(v => v + 1)}>Retry</button></p> :
+    {!visibleResult ? <p role="status">Loading profiles…</p> : visibleResult.error ?
+      <p role="alert">{visibleResult.error} <button className="underline" onClick={() => refresh(v => v + 1)}>Retry</button></p> :
       <Profiles key={id || role} rows={origin ? rows : rows.filter(p => p.caller_type === role)} origin={origin}
         choices={origin ? [] : rows.filter(p => p.caller_type !== role)}
         search={origin ? candidateSearch : directorySearch} setSearch={origin ? setCandidateSearch : setDirectorySearch}

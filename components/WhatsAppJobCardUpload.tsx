@@ -1,13 +1,17 @@
 "use client";
 
 import Image from "next/image";
+import WorkCards from "@/components/WorkCards";
+import type { CardFacts } from "@/lib/workCard";
 import { useEffect, useState, type ReactNode } from "react";
 
 const MAX_BYTES = 4_000_000;
 
 type SavedJobCard = { id: string; filename: string; created_at: string };
 
-export default function WhatsAppJobCardUpload({ profileId, onJobCardSelected, disabled, messagePreview }: {
+export default function WhatsAppJobCardUpload({ profileId, onJobCardSelected, disabled, messagePreview, recipientRole, onFacts }: {
+  recipientRole: "employee" | "employer";
+  onFacts: (f: CardFacts) => void;
   profileId: string;
   onJobCardSelected: (id: string | null) => void;
   disabled: boolean;
@@ -112,6 +116,13 @@ export default function WhatsAppJobCardUpload({ profileId, onJobCardSelected, di
   };
 
   return <div className="space-y-5">
+    <WorkCards key={profileId} profileId={profileId} selectedId={selected?.id} disabled={busy||loadingCards}
+      recipientRole={recipientRole}
+      reset={()=>{setSelected(null);onJobCardSelected(null);}}
+      onUseCard={(id,preview,facts)=>{
+        setError("");setCard(null);setSelected({id,preview});onFacts(facts);onJobCardSelected(id);
+      }}/>
+    <details><summary className="cursor-pointer text-sm text-teal-800">Use a manually uploaded card instead</summary>
     <section aria-label="Job card image" className="space-y-3 rounded-xl border border-stone-200 bg-white p-3 sm:p-4">
       <h4 className="text-sm font-semibold">Job card image</h4>
       <label className="flex cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-dashed border-teal-700/35 bg-teal-50/40 px-3 py-2.5 focus-within:ring-2 focus-within:ring-teal-700 hover:bg-teal-50 has-disabled:pointer-events-none has-disabled:opacity-60">
@@ -162,6 +173,7 @@ export default function WhatsAppJobCardUpload({ profileId, onJobCardSelected, di
       {listError && <p role="alert" className="text-sm text-rose-700">{listError}</p>}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     </section>
+    </details>
     {messagePreview && <section aria-label="Message preview">
       <h4 className="mb-3 text-sm font-semibold">Message preview</h4>
       <div className="rounded-xl bg-teal-50 p-3 sm:p-4">
