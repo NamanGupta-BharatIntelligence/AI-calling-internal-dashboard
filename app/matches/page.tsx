@@ -92,7 +92,7 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
   const sendToOne = !!origin || direction;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [draft, setDraft] = useState<{phone: string; person: Person; owner: Person; recipient: Person} | null>(null);
+  const [draft, setDraft] = useState<{openingKey?:string; phone: string; person: Person; owner: Person; recipient: Person} | null>(null);
   const counterpart = origin || target;
   const role = people[0].caller_type;
   async function prepare(person: Person) {
@@ -107,7 +107,14 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
       if (!phone || !recipient.phone_suffix || !phone.replace(/\D/g, "").endsWith(recipient.phone_suffix)) {
         throw new Error("Cannot verify this recipient’s phone number. Review their profile first.");
       }
-      setDraft({ phone, owner, person, recipient });
+      if (recipient.caller_type === "employee" && (owner.options?.length ?? 0) > 1) {
+        const pair = await inboundApi<{opening_key:string; terms:Terms; preference:Terms|null}>({
+          action:"work_matches", profile_id:owner.profile_id, opening_for_worker:recipient.profile_id,
+        });
+        if (!pair.opening_key || !pair.terms) throw new Error("Could not verify the matched opening. Refresh Matches.");
+        setDraft({ phone, person, openingKey:pair.opening_key,
+          owner:{...owner,terms:pair.terms,options:[pair.terms]}, recipient:{...recipient,terms:pair.preference} });
+      } else setDraft({ phone, owner, person, recipient });
     } catch (e) { setError(e instanceof Error ? e.message : "Could not prepare message."); }
     finally { setBusy(false); }
   }
@@ -178,7 +185,7 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
     {draft && <WhatsAppTemplateSend key={draft.person.profile_id} profileId={draft.owner.profile_id}
       profileName={personLabel(draft.owner)}
       onClose={() => setDraft(null)} match={{
-        phone: draft.phone, recipientId: draft.recipient.profile_id, role: draft.recipient.caller_type,
+        openingKey: draft.openingKey, phone: draft.phone, recipientId: draft.recipient.profile_id, role: draft.recipient.caller_type,
         recipientLabel: personLabel(draft.recipient),
         fields: defaults(draft.recipient, draft.owner), remaining: people.length - 1,
         onQueued: (advance) => {

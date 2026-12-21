@@ -8,7 +8,7 @@ type Saved = { id:string; generated_key:string; created_at:string; card_snapshot
   shares: { recipient:string|null; suffix:string; status:string; sent_at:string; message_id:string|null }[] };
 type Cards = { available:Record<string,CardFacts>; history:Saved[]; enabled:boolean };
 export type SharedCard = {profileId:string; id:string; preview:string; facts:CardFacts};
-type Props = { onDetailsChange?:()=>void; onSourceChange?:(card:SharedCard|null)=>void; profileId:string; disabled?:boolean; selectedId?:string;
+type Props = { openingKey?:string; onDetailsChange?:()=>void; onSourceChange?:(card:SharedCard|null)=>void; profileId:string; disabled?:boolean; selectedId?:string;
   onUseCard?:(id:string,preview:string,facts:CardFacts)=>void; reset?:()=>void; recipientRole?:string };
 const date=(s:string)=>new Date(s).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"});
 async function read(url:string,init?:RequestInit) {
@@ -18,7 +18,7 @@ async function read(url:string,init?:RequestInit) {
   return data;
 }
 
-export default function WorkCards({onDetailsChange,onSourceChange,profileId,disabled,selectedId,onUseCard,reset,recipientRole}:Props) {
+export default function WorkCards({openingKey,onDetailsChange,onSourceChange,profileId,disabled,selectedId,onUseCard,reset,recipientRole}:Props) {
   const url="/api/whatsapp-job-card?profile="+encodeURIComponent(profileId);
   const [data,setData]=useState<Cards>();
   const [key,setKey]=useState("");
@@ -44,7 +44,7 @@ export default function WorkCards({onDetailsChange,onSourceChange,profileId,disa
     }
     setData(next);
     setError("");
-    setKey(old=>next.available[old]?old:keys.length>1 && data ? "" : keys[0]||"");
+    setKey(old=>openingKey || (next.available[old]?old:keys.length>1 && data ? "" : keys[0]||""));
   });
   const [syncError,setSyncError]=useState(false);
   useEffect(()=>{
@@ -130,7 +130,8 @@ export default function WorkCards({onDetailsChange,onSourceChange,profileId,disa
         reset?.();setNotice("");setError("");setImage(undefined);setData(undefined);reload(n=>n+1);
       }}>Refresh details</button>
     </div>
-    {data && Object.keys(data.available).length>1 && <select aria-label="Card for opening or preference" className="field w-full"
+    {openingKey && data && !data.available[openingKey] && <p role="alert">The matched opening changed. Close this preview and review the match again.</p>}
+    {!openingKey && data && Object.keys(data.available).length>1 && <select aria-label="Card for opening or preference" className="field w-full"
       value={key} disabled={busy} onChange={e=>{reset?.();setKey(e.target.value);setImage(undefined);setError("");setNotice("");}}>
       {!key && <option value="" disabled>Choose an opening or preference</option>}
       {Object.entries(data.available).map(([k,f],i)=><option key={k} value={k}>{i+1}. {f.skills.join(", ")||"—"} · {f.locations.join(", ")||"—"} · {f.wage||"—"} {f.period}</option>)}

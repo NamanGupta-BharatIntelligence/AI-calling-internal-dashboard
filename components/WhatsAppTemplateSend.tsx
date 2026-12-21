@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import type { SharedCard } from "@/components/WorkCards";
 import WhatsAppJobCardUpload from "@/components/WhatsAppJobCardUpload";
-import { cardWage } from "@/lib/workCard";
+import { cardLocation, cardWage, missingJobCity, missingWorkerCity, missingWage } from "@/lib/workCard";
 import { publicRole } from "@/lib/publicRole";
 
 type Template = {
@@ -47,6 +47,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
   profileName: string;
   onClose: () => void;
   match?: {
+    openingKey?: string;
     sourceCard?: SharedCard | null; phone: string; recipientId: string; recipientLabel: string; role: "employer" | "employee";
     fields: string[]; onQueued: (advance: boolean) => void; remaining: number;
   };
@@ -94,7 +95,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
         const defaults = [...match.fields];
         const facts = card?.facts;
         if (facts?.role === "employer" && name === workerTemplateName) {
-          defaults.splice(3,3,facts.skills.join(", "),facts.locations.join(", "),facts.wage ? cardWage(facts) : "");
+          defaults.splice(3,3,facts.skills.join(", "),cardLocation(facts),cardWage(facts));
         }
         if (name === employerTemplateName && data.template.fields.length === 6) defaults.splice(1, 0, "");
         if (defaults.length === data.template.fields.length) {
@@ -103,8 +104,14 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
       }
       if (name === workerTemplateName) {
         initial["1"] = publicRole.employee;
+        initial["2"] ||= missingWorkerCity;
+        initial["5"] ||= missingJobCity;
+        initial["6"] ||= missingWage;
         initial["7"] = publicRole.employer;
-      } else if (name === employerTemplateName) initial["1"] = publicRole.employer;
+      } else if (name === employerTemplateName) {
+        initial["1"] = publicRole.employer;
+        initial[data.template.fields.length === 6 ? "5" : "4"] ||= missingJobCity;
+      }
       setVariables(initial);
       if (data.template.header_type !== "IMAGE") setJobCardId(null);
     } catch (err) {
@@ -263,12 +270,12 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
                 <div className="rounded-xl bg-white shadow-sm">{messagePreview}</div>
               </section>
             ) : templateName && (!template || template.header_type === "IMAGE") ? (
-              <WhatsAppJobCardUpload key={templateName} profileId={profileId} onJobCardSelected={setJobCardId} disabled={locked || !template}
+              <WhatsAppJobCardUpload key={templateName} profileId={profileId} openingKey={match?.openingKey} onJobCardSelected={setJobCardId} disabled={locked || !template}
                 recipientRole={templateName===workerTemplateName?"employee":"employer"}
                 onFacts={f=>{
                   if(f.role!=="employer"||templateName!==workerTemplateName)return;
-                  setVariables(old=>({...old,"4":f.skills.join(", "),"5":f.locations.join(", "),
-                    "6":f.wage?cardWage(f):""}));
+                  setVariables(old=>({...old,"4":f.skills.join(", "),"5":cardLocation(f),
+                    "6":cardWage(f)}));
                 }}
                 messagePreview={messagePreview} />
             ) : template && (

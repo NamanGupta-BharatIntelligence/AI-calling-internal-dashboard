@@ -22,8 +22,15 @@ function hindi(s: string) {
   return Object.hasOwn(dictionary,s.toLowerCase()) ? dictionary[s.toLowerCase()] :
     s.replace(/^(\d+) years?$/i,"$1 साल").replace(/^(\d+) hours?$/i,"$1 घंटे");
 }
+export const missingWorkerCity = "स्थान निर्धारित नहीं";
+export const missingJobCity = "स्थान की पुष्टि बाकी है";
+export const missingWage = "बातचीत के अनुसार";
+export function cardLocation(f: CardFacts) {
+  return f.locations.join(", ").trim() || f.area?.trim() ||
+    (f.role === "employee" ? missingWorkerCity : missingJobCity);
+}
 export function cardWage(f: CardFacts) {
-  if (!f.wage || !f.period) return "—";
+  if (!f.wage || !f.period) return missingWage;
   const money = (n:number) => n.toLocaleString("en-IN");
   const range = f.minimum && f.maximum && f.minimum !== f.maximum ? money(f.minimum)+"–"+money(f.maximum) : money(f.wage);
   return "₹"+range+" / "+hindi(f.period)+(f.team ? " (टीम)" : "");
@@ -58,7 +65,7 @@ export async function renderWorkCard(f: CardFacts) {
   }
   const hiring=f.role==="employer";
   const skills=f.skills.map(hindi);
-  const city=[f.area,...f.locations].filter(Boolean).map(hindi).join(", ");
+  const city=[f.area,...f.locations].filter(Boolean).map(hindi).join(", ") || cardLocation(f);
   const current=hiring?city:f.current?"अभी "+hindi(f.current)+" में":"—";
   const summary=skills.slice(0,3).map(s=>s.split(" / ")[0]);
   const last=summary.pop();
@@ -96,7 +103,7 @@ export async function renderWorkCard(f: CardFacts) {
   box(64,584,468,186,"#fff6e5");box(548,584,468,186,pale);
   text(hiring?"वेतन":"वेतन की उम्मीद",96,635,403,23,"#855800",500);
   text(cardWage(f).split(" / ")[0],96,696,403,42,dark);
-  text(f.wage&&f.period?"प्रति "+hindi(f.period)+(f.team?" (टीम)":""):"—",96,750,403,23,"#626175",500);
+  if(f.wage && f.period) text("प्रति "+hindi(f.period)+(f.team?" (टीम)":""),96,750,403,23,"#626175",500);
   text(hiring?"काम की जगह":"कहाँ काम करेंगे",580,635,404,23,"#626175",500);
   text(city,580,688,404,30,dark);
   box(64,786,952,280,pale);
