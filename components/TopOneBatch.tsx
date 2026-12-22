@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
+import CampaignExport from "./CampaignExport";
 import { inboundApi } from "@/lib/inbound";
 import { publicRole } from "@/lib/publicRole";
 import { hindi } from "@/lib/workHindi";
-import { messageJob, missingWorkerCity } from "@/lib/matchMessage";
+import { messageJob, missingWorkerCity, missingWorkerSkill } from "@/lib/matchMessage";
 import { renderWorkCard, type CardFacts } from "@/lib/workCard";
 
 type Pair = {
@@ -37,7 +38,7 @@ async function send(pair:Pair, card:string, callback:boolean, template:string) {
   const {profile}=await inboundApi<{profile:{phone_number:string}}>({action:"detail",scope:"people",profile_id:id});
   const phone=profile.phone_number;
   if(!phone || !pair.phone_suffix || !phone.replace(/\D/g,"").endsWith(pair.phone_suffix)) throw new Error("Verify phone");
-  const fields=[publicRole.employee,hindi(pair.city || "") || missingWorkerCity,hindi(pair.skills),
+  const fields=[publicRole.employee,hindi(pair.city || "") || missingWorkerCity,hindi(pair.skills || "") || missingWorkerSkill,
     ...messageJob(pair.facts),publicRole.employer];
   const payload={
     bulk_match_id:pair.match_id, profile_id:pair.owner, recipient_profile_id:id,
@@ -138,6 +139,9 @@ export default function TopOneBatch(){
           <td>{p.employer||"—"}</td><td>{p.facts && messageJob(p.facts).join(" · ")}</td>
           <td className={!p.eligible?"text-amber-800":""}>{status[p.profile_id]||p.skip||p.strength}</td>
         </tr>)}</tbody></table></div>
+      {!started && template==="worker_job_match" && chosen.length>0 &&
+        <CampaignExport role="worker" busy={busy} setBusy={setBusy}
+          pairs={chosen.map(p=>({worker:p.profile_id,employer:p.owner,opening:p.key,suffix:p.phone_suffix}))}/>}
       <p role="status" className="text-sm my-2">{note}</p>
       <label className="block text-sm mb-3"><input type="checkbox" disabled={locked||!chosen.length} checked={consent} onChange={e=>setConsent(e.target.checked)}/> I reviewed these matches and confirmed WhatsApp opt-in for every selected employee.{template===enquiry && " I confirmed each employer requested a call."}</label>
       {busy && started?<button className="btn btn-ghost" onClick={()=>{stop.current=true;setNote("Stopping after the current operation…");}}>Stop batch</button>:
