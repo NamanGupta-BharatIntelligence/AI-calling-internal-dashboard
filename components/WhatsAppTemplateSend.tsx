@@ -101,7 +101,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
         const defaults = [...match.fields];
         const facts = card?.facts;
         if (facts?.role === "employer" && name === workerTemplateName) {
-          defaults.splice(3,3,facts.skills.join(", "),cardLocation(facts),cardWage(facts));
+          defaults.splice(3,3,facts.skills.join(", ") || "काम का विवरण उपलब्ध नहीं है",cardLocation(facts),cardWage(facts));
         }
         if (name === employerTemplateName && data.template.fields.length === 6) defaults.splice(1, 0, "");
         if (defaults.length === data.template.fields.length) {
@@ -280,7 +280,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
                 recipientRole={templateName===employerTemplateName?"employer":"employee"}
                 onFacts={f=>{
                   if(f.role!=="employer"||templateName!==workerTemplateName)return;
-                  setVariables(old=>({...old,"4":f.skills.join(", "),"5":cardLocation(f),
+                  setVariables(old=>({...old,"4":f.skills.join(", ") || "काम का विवरण उपलब्ध नहीं है","5":cardLocation(f),
                     "6":cardWage(f)}));
                 }}
                 messagePreview={messagePreview} />

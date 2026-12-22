@@ -92,16 +92,16 @@ export default function WorkCards({openingKey,onDetailsChange,onSourceChange,pro
     return ()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl);};
   },[facts,saved,key,url]);
   const ready=image?.key===key?image:undefined;
-  const usable=facts && !!(facts.skills.length||facts.locations.length||facts.wage);
+  const generic=facts && !facts.skills.length && !facts.locations.length && !facts.wage;
   const wrongRole=recipientRole && facts?.role===recipientRole;
   useEffect(()=>{
     if(!onSourceChange)return;
-    onSourceChange(!syncError && saved && facts && usable && ready && !ready.blob && !wrongRole && data?.enabled
+    onSourceChange(!syncError && saved && facts && ready && !ready.blob && !wrongRole && data?.enabled
       ? {profileId,id:saved.id,preview:ready.src,facts} : null);
     return ()=>onSourceChange(null);
-  },[profileId,onSourceChange,saved,facts,usable,ready,wrongRole,data?.enabled,syncError]);
+  },[profileId,onSourceChange,saved,facts,ready,wrongRole,data?.enabled,syncError]);
   async function load(){
-    if(!facts||!ready||busy||!usable||wrongRole)return;
+    if(!facts||!ready||busy||wrongRole)return;
     setSaving(true);setError("");setNotice("");
     try{
       let id=saved?.id;
@@ -145,9 +145,9 @@ export default function WorkCards({openingKey,onDetailsChange,onSourceChange,pro
       <Image src={ready.src} alt="फ़ला प्रोफ़ाइल कार्ड" width={1080} height={1350} unoptimized referrerPolicy="no-referrer"
         className="w-full max-w-xs h-auto mx-auto rounded-lg border border-stone-100"/>
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <span className="text-xs muted">{!usable?"Needs details":saved?"Saved · "+saved.id.slice(0,8):"New preview"}</span>
+        <span className="text-xs muted">{saved?"Saved · "+saved.id.slice(0,8):generic?"General card":"New preview"}</span>
         {wrongRole?<span>Switch the recipient template.</span>: (onUseCard||!saved)&&
-          <button type="button" className="btn btn-primary" disabled={syncError||!data?.enabled||busy||!usable||!!(saved&&selectedId===saved.id)}
+          <button type="button" className="btn btn-primary" disabled={syncError||!data?.enabled||busy||!!(saved&&selectedId===saved.id)}
             onClick={()=>void load()}>{saving?"Preparing…":onUseCard?(saved&&selectedId===saved.id?"Attached":"Load and use"):onSourceChange?"Save and use for matches":"Save to profile"}</button>}
       </div>
     </>}

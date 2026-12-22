@@ -69,7 +69,7 @@ export async function renderWorkCard(f: CardFacts) {
   const current=hiring?city:f.current?"अभी "+hindi(f.current)+" में":"—";
   const summary=skills.slice(0,3).map(s=>s.split(" / ")[0]);
   const last=summary.pop();
-  const headline=summary.length?summary.join(", ")+" और "+last:last||"—";
+  const headline=summary.length?summary.join(", ")+" और "+last:last||"विवरण के लिए संपर्क करें";
   box(0,0,1080,1350,"#fff",0);box(0,0,1080,391,ink,0);
   box(64,50,48,48,gold,11);
   text("फ",88,83,38,30,ink,700,"center");text("फला",125,85,160,34,"white");
@@ -87,7 +87,7 @@ export async function renderWorkCard(f: CardFacts) {
   ctx.fill(new Path2D("M290 323 C283 315 278 309 278 303 A12 12 0 1 1 302 303 Q302 310 290 323 M290 298 a5 5 0 1 0 .1 0 M290 301 a2 2 0 1 0 .1 0"),"evenodd");
   text(current,318,317,698,27,"#c9c9e3",500);
   text(hiring?"किस काम की ज़रूरत है":"क्या काम आता है",64,449,952,23,"#646478",500);
-  const tags=skills.length?skills.slice(0,4):["—"];
+  const tags=skills.length?skills.slice(0,4):[hiring?"काम की जानकारी अभी उपलब्ध नहीं है":"कौशल की जानकारी अभी उपलब्ध नहीं है"];
   if(skills.length>4)tags[3]="+"+(skills.length-3);
   let size=29;
   const widths=()=>{font(size,700);return tags.map(t=>Math.ceil(ctx.measureText(t).width)+54);};
