@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import CallReview, { statuses } from "./CallReview";
 import { inboundApi } from "@/lib/inbound";
 
-const labels = { employer: "Employer → Employee", employee: "Employee → Employer", unknown: "Unclassified" };
+const labels = { employer: "Employer", employee: "Employee", unknown: "Unclassified" };
 type Direction = keyof typeof labels;
 type Row = {
   direction: Direction; day: string | null; outcome: string | null;
@@ -19,11 +19,10 @@ const duration = (seconds: number) => Math.floor(seconds / 60) + "m " + seconds 
 const colors = { employer: "bg-teal-700", employee: "bg-indigo-500", unknown: "bg-stone-400" };
 
 type Filters = Record<string,string>;
-function ParticipantInsights({overall, totals, selected, outcomes, filters, apply, compact}: {
-  compact?: boolean;
+function ParticipantInsights({overall, totals, selected, outcomes, filters, apply}: {
   overall: Row; totals: Row[]; selected: Row[]; outcomes: Map<string, number>; filters: Filters; apply: (f: Filters) => void;
 }) {
-  const sides = (["employer", "employee"] as const).map(role => {
+  const sides = (["employer", "employee"] as const).filter(role => !filters.direction || role === filters.direction).map(role => {
     const other = role === "employer" ? "employee" : "employer";
     const initiated = totals.find(r => r.direction === role);
     const received = totals.find(r => r.direction === other);
@@ -36,32 +35,8 @@ function ParticipantInsights({overall, totals, selected, outcomes, filters, appl
     return {role, people, reached, pickedUp, missed, busy, initiated, received, requested,
       name: role === "employer" ? "Employers" : "Employees"};
   });
+  if (!sides.length) return null;
   type Side = typeof sides[number];
-  if (compact) return <div className="overflow-x-auto">
-    <table className="w-full text-right text-[13px] whitespace-nowrap" aria-label="Call outcomes by participant">
-      <thead className="text-xs muted"><tr>
-        <th className="text-left font-medium">Role</th>
-        {["Initiated", "Picked up", "Missed", "Busy", "Pickup rate"].map(label =>
-          <th key={label} className="font-medium py-1 pl-3">{label}</th>)}
-      </tr></thead>
-      <tbody>{sides.map(s => <tr className="border-t border-stone-100" key={s.role}>
-        <th scope="row" className="text-left font-medium py-1.5">
-          <span className={"inline-block size-2 rounded-full mr-2 " + colors[s.role]} />{s.name}
-        </th>
-        <td className="pl-3">{s.initiated?.attempts ?? 0}</td>
-        <td className="pl-3">{s.pickedUp}</td>
-        {(["missed", "busy"] as const).map(metric => {
-          const status = s.role + "_" + metric;
-          const active = filters.status === status;
-          return <td className="pl-3" key={metric}>{s[metric] ?
-            <button type="button" aria-label={statuses[status]} aria-pressed={active}
-              className="font-semibold text-teal-800 underline underline-offset-2 py-1"
-              onClick={() => apply({...filters, status: active ? "" : status})}>{s[metric]}</button> : 0}</td>;
-        })}
-        <td className="pl-3">{rate(s.pickedUp, s.pickedUp + s.missed + s.busy)}</td>
-      </tr>)}</tbody>
-    </table>
-  </div>;
   const metrics: [string, (s: Side) => number | string, string?][] = [
     ["Unique people in matches", s => s.people],
     ["Had a conversation", s => s.reached],
@@ -73,14 +48,20 @@ function ParticipantInsights({overall, totals, selected, outcomes, filters, appl
     ["Couldn’t start", s => s.requested("submission_failed"), "submission_failed"],
     ["Failed after starting", s => s.requested("failed"), "failed"],
     ["Canceled attempts", s => s.requested("canceled"), "canceled"],
+    ["Answered Exotel’s call after requesting it", s => s.initiated?.first_picked_up ?? 0],
+  ];
+  if (!filters.direction) metrics.push(
     ["Connected as recipient", s => s.received?.completed ?? 0],
-    ["Picked up", s => s.pickedUp],
+    ["Answered the other side’s call", s => s.received?.second_picked_up ?? 0],
+    ["Total pickups as initiator or recipient", s => s.pickedUp],
+  );
+  metrics.push(
     ["Didn’t pick up", s => s.missed, "missed"],
     ["Line busy", s => s.busy, "busy"],
-    ["Pickup rate", s => rate(s.pickedUp, s.pickedUp + s.missed + s.busy)],
-  ];
+    [filters.direction ? "Pickup rate on requested calls" : "Pickup rate across all rings", s => rate(s.pickedUp, s.pickedUp + s.missed + s.busy)],
+  );
   return <section className="panel p-5">
-    <h2 className="font-semibold">What happened on each side</h2>
+    <h2 className="font-semibold">{filters.direction ? labels[sides[0].role] + " activity" : "What happened on each side"}</h2>
     <div className="overflow-x-auto">
       <table className="w-full text-sm mt-3 tabular-nums">
         <thead><tr><th className="text-left muted font-medium">People</th>
@@ -107,16 +88,17 @@ function ParticipantInsights({overall, totals, selected, outcomes, filters, appl
         </tr>)}</tbody>
       </table>
     </div>
-    <p className="text-xs muted mt-3">People are counted once in the filtered period. Pickup rate uses pickups, missed calls and busy lines with a known role. A person calling back is the initiator, not a pickup. Failed submissions and unattributed failures count against neither side.</p>
+
   </section>;
 }
 
 function Report({ rows, filters, apply }: { rows: Row[]; filters: Filters; apply: (f: Filters) => void }) {
   const [expanded, setExpanded] = useState(false);
-  if (!rows.length) return <p className="panel p-8 text-center">No calls match these filters. Try a wider date range or reset filters.</p>;
-  const selected = rows.filter(r => r.direction);
-  const overall = rows.find(r => !r.direction)!;
-  const totals = selected.filter(r => !r.day && !r.outcome);
+  const selected = rows.filter(r => r.direction && (!filters.direction || r.direction === filters.direction));
+  const overall = filters.direction ? selected.find(r => !r.day && !r.outcome) : rows.find(r => !r.direction);
+  if (!overall) return <p className="panel p-8 text-center">No calls match these filters. Try a wider date range or reset filters.</p>;
+  const totals = (Object.keys(labels) as Direction[]).flatMap(role =>
+    selected.filter(r => r.direction === role && !r.day && !r.outcome));
   const sum = (key: "attempts" | "completed" | "seconds" | "timed" | "callbacks" | "recordings") =>
     totals.reduce((n, r) => n + (r[key] ?? 0), 0);
   const daily = new Map<string, Row[]>();
@@ -133,10 +115,10 @@ function Report({ rows, filters, apply }: { rows: Row[]; filters: Filters; apply
   return <>
     <section className="panel px-4 py-2">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] pb-1">
-      <strong>{attempts} attempts</strong>
+      <strong>{filters.direction ? labels[overall.direction] + " · " : ""}{attempts} attempts</strong>
       <button type="button" className="text-teal-800 hover:underline" aria-pressed={filters.status === "completed"}
         onClick={() => apply({...filters, status: filters.status === "completed" ? "" : "completed"})}>
-        {completed} successful · {rate(completed, attempts)}
+        {completed} connected · {rate(completed, attempts)}
       </button>
       {([["incoming", "Incoming", overall.callbacks], ["outgoing", "Outgoing", overall.outgoing]] as const)
         .filter(([key]) => !filters.kind || filters.kind === key)
@@ -150,11 +132,32 @@ function Report({ rows, filters, apply }: { rows: Row[]; filters: Filters; apply
         {expanded ? "Less detail ▴" : "More insights ▾"}
       </button>
     </div>
-    <ParticipantInsights compact overall={overall} totals={totals} selected={selected} outcomes={outcomes} filters={filters} apply={apply} />
+    <div className="overflow-x-auto">
+      <table className="w-full whitespace-nowrap text-right text-[13px]" aria-label="Connections by initiator">
+        <thead className="text-xs muted"><tr>
+          <th className="text-left font-medium">Call started by</th>
+          {["Attempts", "Both connected", "Not connected", "Connection rate"].map(label =>
+            <th key={label} className="font-medium py-1 pl-3">{label}</th>)}
+        </tr></thead>
+        <tbody>{totals.map(r => <tr key={r.direction} className="border-t border-stone-100">
+          <th scope="row" className="text-left font-medium py-1.5">
+            <span className={"inline-block size-2 rounded-full mr-2 " + colors[r.direction]} />
+            <button type="button" aria-pressed={filters.direction === r.direction} className="hover:underline"
+              onClick={() => apply({...filters, direction: filters.direction === r.direction ? "" : r.direction})}>
+              {r.direction === "employee" ? "Employee" : r.direction === "employer" ? "Employer" : "Unknown"}
+            </button>
+          </th>
+          <td className="pl-3">{r.attempts}</td>
+          <td className="pl-3">{r.completed}</td>
+          <td className="pl-3">{r.attempts - r.completed}</td>
+          <td className="pl-3 font-semibold">{rate(r.completed, r.attempts)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
     </section>
     <div id="exotel-details" hidden={!expanded} className="space-y-3">
     {expanded && <>
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className={filters.direction ? "grid" : "grid gap-4 sm:grid-cols-2"}>
       {(Object.keys(labels) as Direction[]).map(direction => {
         const r = rows.find(x => x.direction === direction && !x.day && !x.outcome);
         if (filters.direction && filters.direction !== direction) return null;
@@ -170,21 +173,22 @@ function Report({ rows, filters, apply }: { rows: Row[]; filters: Filters; apply
         </section>;
       })}
     </div>
-    <section className="panel p-5">
-      <h2 className="font-semibold">Connection quality</h2>
-      <div className="grid gap-5 sm:grid-cols-3 mt-4">
-        {[
-          ["Pairs with a completed call", overall.reached, overall.pairs],
-          ["At least 30 seconds", overall.sustained, timed],
-          ["Completed calls with audio", overall.captured, completed],
-        ].map(([name,n,d]) => <div key={name}>
-          <p className="text-xs muted">{name}</p>
-          <p className="my-2"><strong className="text-xl">{rate(+n,+d)}</strong> · {n} of {d}</p>
-          <div className="h-2 bg-stone-100 rounded-full"><div className="h-full bg-teal-700 rounded-full" style={{width: +d ? rate(+n,+d) : "0%"}} /></div>
-        </div>)}
-      </div>
-      <p className="text-xs muted mt-4">Pairs count each employer and employee combination once across both directions. The 30-second measure uses timed conversations only.</p>
-      {completed > timed && <p className="mt-3 text-sm text-amber-900 bg-amber-50 p-3 rounded-lg">Duration missing for {completed-timed} of {completed} completed calls. Review recordings before drawing conclusions about call length.</p>}
+    <section className="panel p-4 overflow-x-auto">
+      <h2 className="font-semibold mb-2">Connection quality</h2>
+      <table className="w-full text-right text-sm whitespace-nowrap" aria-label="Connection quality by initiator">
+        <thead className="text-xs muted"><tr>
+          <th className="font-medium py-2 text-left">Call started by</th>
+          {["Calls connected", "Pairs connected", "30s+ of timed calls", "Connected with audio"].map(title =>
+            <th key={title} className="pl-4 font-medium">{title}</th>)}
+        </tr></thead>
+        <tbody>{(filters.direction ? totals : [overall, ...totals]).map(r => <tr key={r.direction || "all"} className="border-t border-stone-100">
+          <th scope="row" className="font-medium py-2 text-left">{!r.direction ? "Overall" :
+            r.direction === "employee" ? "Employee" : r.direction === "employer" ? "Employer" : "Unknown"}</th>
+          {[[r.completed, r.attempts], [r.reached, r.pairs], [r.sustained, r.timed], [r.captured, r.completed]].map(([n,d],i) =>
+            <td key={i} className="pl-4"><strong>{rate(n,d)}</strong>
+              {d > 0 && <span className="text-xs muted ml-2">{n}/{d}</span>}</td>)}
+        </tr>)}</tbody>
+      </table>
     </section>
     <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {[
@@ -226,7 +230,7 @@ function Report({ rows, filters, apply }: { rows: Row[]; filters: Filters; apply
       </section>
       </div>
     </div>
-    <p className="muted text-xs">Attempts include pending and failed submissions. Incoming calls are saved callbacks. Outgoing calls have an Exotel call ID. Missing participant details are marked unknown.</p>
+
     </>}
     </div>
     <CallReview key={JSON.stringify(filters)} filters={filters} />
@@ -236,7 +240,7 @@ function Report({ rows, filters, apply }: { rows: Row[]; filters: Filters; apply
 const choices: Record<string, Record<string,string>> = {
   kind: {"": "All directions", incoming: "Incoming", outgoing: "Outgoing", unconfirmed: "No Exotel call ID"},
   status: {"": "All outcomes", ...statuses},
-  direction: {"": "All participants", ...labels},
+  direction: {"": "All initiators", ...labels},
   audio: {"": "All recordings", ready: "Audio available", missing: "No audio available", pending: "Upload pending"},
   length: {"": "All durations", short: "Under 30s", medium: "30s to 1m 59s", long: "2 minutes or more", unknown: "Duration missing"},
 };
@@ -283,7 +287,7 @@ export default function ExotelPage() {
           <input className="panel block w-full mt-1 p-2 text-sm" placeholder="Employer or employee name"
             value={draft.search || ""} maxLength={100} onChange={e => setDraft({...draft,search:e.target.value})} /></label>
         {Object.entries(choices).map(([key,options]) => <label key={key} className="text-xs muted capitalize">
-          {({kind:"Call direction",direction:"Participants",status:"Call outcome",length:"Duration",audio:"Recording"} as Filters)[key] || key}
+          {({kind:"Call direction",direction:"Call started by",status:"Call outcome",length:"Duration",audio:"Recording"} as Filters)[key] || key}
           <select className="panel block w-full mt-1 p-2 text-sm" value={draft[key] || ""}
             onChange={e => apply({...draft,[key]:e.target.value})}>
             {draft[key] && !options[draft[key]] && <option>{draft[key]}</option>}
