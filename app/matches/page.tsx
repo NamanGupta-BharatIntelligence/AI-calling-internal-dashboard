@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import WorkCards from "@/components/WorkCards";
 import TopOneBatch from "@/components/TopOneBatch";
-import CampaignExport from "@/components/CampaignExport";
+import CampaignExport, { FirstMatchExport } from "@/components/CampaignExport";
 import { hindi } from "@/lib/workHindi";
 import { messageJob } from "@/lib/matchMessage";
 import { publicRole } from "@/lib/publicRole";
@@ -140,7 +140,7 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
       <button aria-pressed={only} onClick={toggle} disabled={busy}>{only ? "Show all" : "Show selected"}</button>
       <button className="muted" onClick={clear} disabled={busy}>Clear</button>
       <button className="ml-auto rounded-lg bg-teal-800 px-4 py-2 font-semibold text-white" disabled={busy}
-        onClick={() => { setReview(!review); setError(""); }}>{review ? "Close review" : "Prepare or export WhatsApp messages"}</button>
+        onClick={() => { setReview(!review); setError(""); }}>{review ? "Close review" : "Prepare WhatsApp messages"}</button>
     </div>
     {review && <div className="mt-3 space-y-3 border-t border-stone-200 pt-3 text-sm">
       {!origin && <label className="block">Choose one {role === "employee" ? "employer" : "worker"} to pair with your selection. Then choose who receives the messages.
@@ -361,6 +361,7 @@ export default function Matches() {
       {(["employee", "employer"] as const).map(r => <button key={r} aria-pressed={role === r}
         className={"rounded-lg px-4 py-2 text-sm font-medium " + (role === r ? "bg-teal-800 text-white" : "panel")}
         onClick={() => { setRole(r); setDirectorySearch(""); }}>{labels[r]} · {rows.filter(p => p.caller_type === r).length}</button>)}
+      <FirstMatchExport key={role} role={role==="employee"?"worker":"employer"}/>
       {role === "employee" && <TopOneBatch/>}
     </div>}
     {!visibleResult ? <p role="status">Loading profiles…</p> : visibleResult.error ?
