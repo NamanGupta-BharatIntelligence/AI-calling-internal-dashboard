@@ -57,7 +57,12 @@ function Section({ title, fields, hideEmpty }: { title: string; fields: [string,
 
 function transcriptText(l: any) {
   const t = l.transcript;
-  if (Array.isArray(t) && t.length) return t.map((m: any) => `${m.role === "agent" ? "Agent" : "Caller"}: ${m.en_text || m.text || m.indic_text || ""}`).join("\n");
+  if (Array.isArray(t) && t.length) return t.filter(Boolean).map((m: any) => {
+    const speaker = ["agent", "assistant"].includes(m.role) ? "Agent" : ["user", "caller"].includes(m.role) ? "Caller" : "Other";
+    const original = m.indic_text || m.text;
+    const lines = [...new Set([original, m.en_text].filter(Boolean))];
+    return `${speaker}: ${lines.join("\n")}`;
+  }).join("\n\n");
   const v = l.transcript_snippet;
   if (blank(v)) return "No transcript saved for this call";
   if (typeof v === "string") { try { const x = JSON.parse(v); return x.transcript || JSON.stringify(x); } catch { return v; } }
@@ -145,6 +150,16 @@ export function CallCard({ l }: { l: any }) {
       {oc?.core_fields_total != null && <div className="text-[11px] text-stone-500 mt-1">Core details captured: {oc.core_fields_captured ?? "—"} of {oc.core_fields_total}{oc.captured_fields?.length ? ` (${oc.captured_fields.map((f: string) => pretty(f)).join(", ")})` : ""}</div>}
 
       {l.call_summary && <p className="text-sm text-stone-800 mt-3">{l.call_summary}</p>}
+      {l.caller_classification && <section className="mt-3 rounded-lg border border-teal-100 bg-teal-50 p-3 text-sm text-teal-950">
+        <div className="label">AI assessment for this call</div>
+        <p className="mt-1 font-semibold">
+          {new Map([["employee", "Worker"], ["employer", "Employer"], ["ustad", "Ustad"], ["both", "Hiring and seeking work · review needed"]]).get(l.caller_classification.role) || "Unclear"}
+          {l.caller_classification.confidence && ` · ${l.caller_classification.confidence} confidence`}
+        </p>
+        {l.caller_classification.evidence && <blockquote className="mt-2 break-words">
+          {l.caller_classification.source === "summary" ? "Call summary" : "Caller"} — “{l.caller_classification.evidence}”
+        </blockquote>}
+      </section>}
       {c === "connected" && <div className="mt-3">{l.interaction_id && l.recording_available !== false
         ? <Recording id={l.id} />
         : <span className="text-xs muted">Recording unavailable for this call</span>}</div>}
