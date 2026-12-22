@@ -1,3 +1,4 @@
+import { hindi } from "./workHindi";
 import { publicRole } from "./publicRole";
 
 export type CardFacts = {
@@ -6,34 +7,10 @@ export type CardFacts = {
   minimum: number | null; maximum: number | null; wage: number | null; period: string;
   updated?: string; current?: string; home?: string; any_work?: boolean; team: boolean; area: string; experience: string; workers: string;
 };
-const dictionary: Record<string,string> = {
-  true:"हाँ",false:"नहीं",yes:"हाँ",no:"नहीं",anytime:"कभी भी",permanent:"स्थायी",temporary:"अस्थायी",
-  plaster:"प्लास्टर", plastering:"प्लास्टर", masonry:"ठोकाई / चिनाई", waterproofing:"वॉटरप्रूफ़िंग", "leakage repair":"लीकेज रिपेयर", "old delhi":"पुरानी दिल्ली", "construction labour":"निर्माण मज़दूर", construction:"निर्माण कार्य", labour:"मज़दूर", mason:"राजमिस्त्री", carpenter:"बढ़ई",
-  electrician:"इलेक्ट्रीशियन", plumber:"प्लंबर", driver:"ड्राइवर", delivery:"डिलीवरी", cook:"रसोइया", chef:"शेफ",
-  "chinese cook":"चाइनीज़ रसोइया", "house help":"घरेलू काम", cleaning:"सफ़ाई", housekeeping:"हाउसकीपिंग",
-  security:"सुरक्षा",tailor:"दर्ज़ी",welder:"वेल्डर",painter:"पेंटर",helper:"हेल्पर",packing:"पैकिंग",
-  waiter:"वेटर",gardener:"माली",mechanic:"मकैनिक",operator:"ऑपरेटर",tiles:"टाइल्स",sales:"बिक्री",loader:"लोडिंग",
-  warehouse:"गोदाम",factory:"फ़ैक्ट्री",farming:"खेती", "anywhere in india":"भारत में कहीं भी",
-  mumbai:"मुंबई", bombay:"मुंबई", pune:"पुणे", nashik:"नाशिक", delhi:"दिल्ली", thane:"ठाणे", patna:"पटना",
-  "navi mumbai":"नवी मुंबई", jaipur:"जयपुर", "nashik road":"नाशिक रोड", day:"दिन",month:"महीना",hour:"घंटा",
-  week:"हफ़्ता",year:"साल",job:"काम","square foot":"वर्ग फुट",person:"व्यक्ति", kilogram:"किलो",
-};
-function hindi(s: string) {
-  return Object.hasOwn(dictionary,s.toLowerCase()) ? dictionary[s.toLowerCase()] :
-    s.replace(/^(\d+) years?$/i,"$1 साल").replace(/^(\d+) hours?$/i,"$1 घंटे");
-}
-export const missingWorkerCity = "स्थान निर्धारित नहीं";
-export const missingJobCity = "स्थान की पुष्टि बाकी है";
-export const missingWage = "बातचीत के अनुसार";
-export function cardLocation(f: CardFacts) {
-  return f.locations.join(", ").trim() || f.area?.trim() ||
-    (f.role === "employee" ? missingWorkerCity : missingJobCity);
-}
-export function cardWage(f: CardFacts) {
-  if (!f.wage || !f.period) return missingWage;
+function wageAmount(f: CardFacts) {
   const money = (n:number) => n.toLocaleString("en-IN");
-  const range = f.minimum && f.maximum && f.minimum !== f.maximum ? money(f.minimum)+"–"+money(f.maximum) : money(f.wage);
-  return "₹"+range+" / "+hindi(f.period)+(f.team ? " (टीम)" : "");
+  const range = f.minimum && f.maximum && f.minimum !== f.maximum ? money(f.minimum)+"–"+money(f.maximum) : money(f.wage ?? 0);
+  return "₹"+range;
 }
 export async function renderWorkCard(f: CardFacts) {
   await document.fonts.ready;
@@ -104,12 +81,12 @@ export async function renderWorkCard(f: CardFacts) {
   });
   box(64,584,468,186,"#fff6e5");box(548,584,468,186,pale);
   text(hiring?"वेतन":"वेतन की उम्मीद",96,635,403,23,"#855800",500);
-  text(f.wage && f.period ? cardWage(f).split(" / ")[0] : "बात करके तय होगा",96,696,403,42,dark);
+  text(f.wage && f.period ? wageAmount(f) : "बात करके तय होगा",96,696,403,42,dark);
   if(f.wage && f.period) text("प्रति "+hindi(f.period)+(f.team?" (टीम)":""),96,750,403,23,"#626175",500);
   text(hiring?"काम की जगह":"कहाँ काम करेंगे",580,635,404,23,"#626175",500);
   text(city,580,688,404,30,dark);
   box(64,786,952,280,pale);
-  const notes=hiring?[f.workers?"कामगारों की संख्या: "+f.workers:"",f.experience]:
+  const notes=hiring?[f.workers?"कामगारों की संख्या: "+hindi(f.workers):"",hindi(f.experience || "")]:
     [f.home?"घर: "+hindi(f.home):"",f.any_work?"कोई भी काम करने को तैयार":f.experience?"अनुभव: "+hindi(f.experience):""];
   const details = [["शुरुआत",f.start],["अवधि",f.duration],["शिफ़्ट",f.shift],
     ["खाना",f.food],["रहना",f.stay]] as const;
