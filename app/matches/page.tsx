@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import WorkCards from "@/components/WorkCards";
 import TopOneBatch from "@/components/TopOneBatch";
+import { hindi } from "@/lib/workHindi";
+import { messageJob } from "@/lib/matchMessage";
 import { publicRole } from "@/lib/publicRole";
 import ProfileDrawer from "@/components/ProfileDrawer";
 import WhatsAppTemplateSend from "@/components/WhatsAppTemplateSend";
@@ -122,10 +124,13 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
     const job = recipient.caller_type === "employer" ? recipient : owner;
     const worker = recipient.caller_type === "employee" ? recipient : owner;
     const terms = !origin && (job.options?.length ?? 0) > 1 ? null : job.terms;
-    const skill = terms?.skills.join(", ") || "";
-    const city = terms?.locations.join(", ") || "";
+    const [skill,city,wage] = terms ? messageJob(terms) : ["","",""];
+    const preference = [worker.terms, ...(worker.options ?? [])].find(option => option?.skills.some(work =>
+      terms?.skills.some(jobSkill => hindi(work) === hindi(jobSkill) ||
+        (hindi(work) === "डिलीवरी" && hindi(jobSkill) === "डिलीवरी का काम"))
+    )) ?? worker.terms;
     return recipient.caller_type === "employee"
-      ? [publicRole.employee, value(worker, "locations"), value(worker, "skills"), skill, city, value({...job, terms}, "wage"), publicRole.employer]
+      ? [publicRole.employee, preference?.locations.map(hindi).join(", ") || "", preference?.skills.map(hindi).join(", ") || "", skill, city, wage, publicRole.employer]
       : [publicRole.employer, skill, terms?.details?.Workers || "", city, "1"];
   }
   return <section className="sticky top-2 z-10 rounded-xl border border-teal-200 bg-white p-3 shadow-md">

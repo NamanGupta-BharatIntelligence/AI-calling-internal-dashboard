@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import type { SharedCard } from "@/components/WorkCards";
 import WhatsAppJobCardUpload from "@/components/WhatsAppJobCardUpload";
-import { cardLocation, cardWage, missingJobCity, missingWorkerCity, missingWage } from "@/lib/workCard";
+import { messageJob, missingJobCity, missingWorkerCity, missingWage } from "@/lib/matchMessage";
 import { publicRole } from "@/lib/publicRole";
 
 type Template = {
@@ -101,7 +101,7 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
         const defaults = [...match.fields];
         const facts = card?.facts;
         if (facts?.role === "employer" && name === workerTemplateName) {
-          defaults.splice(3,3,facts.skills.join(", ") || "काम का विवरण उपलब्ध नहीं है",cardLocation(facts),cardWage(facts));
+          defaults.splice(3,3,...messageJob(facts));
         }
         if (name === employerTemplateName && data.template.fields.length === 6) defaults.splice(1, 0, "");
         if (defaults.length === data.template.fields.length) {
@@ -280,8 +280,8 @@ export default function WhatsAppTemplateSend({ profileId, profileName, onClose, 
                 recipientRole={templateName===employerTemplateName?"employer":"employee"}
                 onFacts={f=>{
                   if(f.role!=="employer"||templateName!==workerTemplateName)return;
-                  setVariables(old=>({...old,"4":f.skills.join(", ") || "काम का विवरण उपलब्ध नहीं है","5":cardLocation(f),
-                    "6":cardWage(f)}));
+                  const [work,place,wage]=messageJob(f);
+                  setVariables(old=>({...old,"4":work,"5":place,"6":wage}));
                 }}
                 messagePreview={messagePreview} />
             ) : template && (

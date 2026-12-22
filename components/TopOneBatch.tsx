@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { inboundApi } from "@/lib/inbound";
 import { publicRole } from "@/lib/publicRole";
-import { cardLocation, cardWage, missingWorkerCity, renderWorkCard, type CardFacts } from "@/lib/workCard";
+import { hindi } from "@/lib/workHindi";
+import { messageJob, missingWorkerCity } from "@/lib/matchMessage";
+import { renderWorkCard, type CardFacts } from "@/lib/workCard";
 
 type Pair = {
   profile_id:string; name:string; phone_suffix:string; owner:string; employer:string;
@@ -35,8 +37,8 @@ async function send(pair:Pair, card:string, callback:boolean, template:string) {
   const {profile}=await inboundApi<{profile:{phone_number:string}}>({action:"detail",scope:"people",profile_id:id});
   const phone=profile.phone_number;
   if(!phone || !pair.phone_suffix || !phone.replace(/\D/g,"").endsWith(pair.phone_suffix)) throw new Error("Verify phone");
-  const fields=[publicRole.employee,pair.city || missingWorkerCity,pair.skills,pair.facts.skills.join(", "),
-    cardLocation(pair.facts),cardWage(pair.facts),publicRole.employer];
+  const fields=[publicRole.employee,hindi(pair.city || "") || missingWorkerCity,hindi(pair.skills),
+    ...messageJob(pair.facts),publicRole.employer];
   const payload={
     bulk_match_id:pair.match_id, profile_id:pair.owner, recipient_profile_id:id,
     phone, template_name:template, job_card_id:card, recipient_opted_in:true,
@@ -132,8 +134,8 @@ export default function TopOneBatch(){
         <tbody>{rows.map(p=><tr key={p.profile_id}>
           <td><label><input type="checkbox" disabled={locked||!!p.skip} checked={selected.has(p.profile_id)}
             onChange={e=>choose(e.target.checked?[...selected,p.profile_id]:[...selected].filter(id=>id!==p.profile_id))}/> {p.name||"Employee"} · {p.phone_suffix}</label>
-            <div className="text-xs muted">{p.skills} {p.facts && (p.city || missingWorkerCity)}</div></td>
-          <td>{p.employer||"—"}</td><td>{p.facts && [p.facts.skills.join(", "),cardLocation(p.facts),cardWage(p.facts)].join(" · ")}</td>
+            <div className="text-xs muted">{hindi(p.skills || "")} {p.facts && (hindi(p.city || "") || missingWorkerCity)}</div></td>
+          <td>{p.employer||"—"}</td><td>{p.facts && messageJob(p.facts).join(" · ")}</td>
           <td className={!p.eligible?"text-amber-800":""}>{status[p.profile_id]||p.skip||p.strength}</td>
         </tr>)}</tbody></table></div>
       <p role="status" className="text-sm my-2">{note}</p>
