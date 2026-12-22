@@ -1,8 +1,9 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import WorkCards from "@/components/WorkCards";
 import TopOneBatch from "@/components/TopOneBatch";
+import CampaignExport from "@/components/CampaignExport";
 import { hindi } from "@/lib/workHindi";
 import { messageJob } from "@/lib/matchMessage";
 import { publicRole } from "@/lib/publicRole";
@@ -139,7 +140,7 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
       <button aria-pressed={only} onClick={toggle} disabled={busy}>{only ? "Show all" : "Show selected"}</button>
       <button className="muted" onClick={clear} disabled={busy}>Clear</button>
       <button className="ml-auto rounded-lg bg-teal-800 px-4 py-2 font-semibold text-white" disabled={busy}
-        onClick={() => { setReview(!review); setError(""); }}>{review ? "Close review" : "Prepare WhatsApp messages"}</button>
+        onClick={() => { setReview(!review); setError(""); }}>{review ? "Close review" : "Prepare or export WhatsApp messages"}</button>
     </div>
     {review && <div className="mt-3 space-y-3 border-t border-stone-200 pt-3 text-sm">
       {!origin && <label className="block">Choose one {role === "employee" ? "employer" : "worker"} to pair with your selection. Then choose who receives the messages.
@@ -169,6 +170,13 @@ function SelectionBar({ people, origin, choices, only, toggle, clear, remove }: 
             })}
           </div>
         </fieldset>}
+        <CampaignExport key={counterpart.profile_id+String(sendToOne)+people.map(p=>p.profile_id).join()}
+          busy={busy} setBusy={setBusy} role={(sendToOne ? counterpart : people[0]).caller_type==="employee"?"worker":"employer"}
+          pairs={people.map(p=>({
+            worker:(p.caller_type==="employee"?p:counterpart).profile_id,
+            employer:(p.caller_type==="employer"?p:counterpart).profile_id,
+            suffix:(sendToOne?counterpart:p).phone_suffix,
+          }))}/>
         <p className="text-sm text-stone-700" role="status">
           {people.length === 1 ? "Review the message below." : sendToOne
             ? "The same person will receive a separate message for each selection."

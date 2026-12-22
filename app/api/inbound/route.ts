@@ -10,7 +10,7 @@ const ACTIONS = new Set([
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
-  if (body?.confirm_pairs && req.headers.get("Origin") !== new URL(req.url).origin) {
+  if ((body?.confirm_pairs || body?.export_pair) && req.headers.get("Origin") !== new URL(req.url).origin) {
     return Response.json({ success: false, error: "Invalid match request." }, { status: 403 });
   }
   if (!body || typeof body !== "object" || !ACTIONS.has(body.action)) {
