@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { inboundApi } from "@/lib/inbound";
 
 type Call = {
@@ -53,6 +53,35 @@ function Playback({ id }: { id: string }) {
   </div>;
 }
 
+// Matches the exotel_calls endpoint's fixed page size.
+const PAGE_SIZE = 20;
+
+function CallPagination({ page, count, total, change }: {
+  page: number; count: number; total: number; change: (page: number) => void;
+}) {
+  const pages = Math.ceil(total / PAGE_SIZE);
+  const offset = (page - 1) * PAGE_SIZE;
+  const start = Math.max(1, Math.min(page - 2, pages - 4));
+  const numbers = Array.from({ length: Math.min(5, pages) }, (_, i) => start + i);
+  if (start > 1) numbers.unshift(1);
+  if (start + 4 < pages) numbers.push(pages);
+  return <nav aria-label="Call pages" className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 pt-3">
+    <span className="text-xs muted" aria-live="polite">
+      {count ? `Showing ${offset + 1}–${offset + count} of ${total} calls` : "No calls on this page"} · {PAGE_SIZE} rows per page
+    </span>
+    {(pages > 1 || page > 1) && <div className="flex flex-wrap items-center gap-1">
+      <button type="button" className="btn btn-ghost" disabled={page === 1} onClick={() => change(page - 1)}>Previous</button>
+      {numbers.map((n, i) => <span className="inline-flex items-center" key={n}>
+        {i > 0 && n > numbers[i - 1] + 1 && <span aria-hidden="true" className="px-1 muted">…</span>}
+        <button type="button" aria-label={`Page ${n}`} aria-current={n === page ? "page" : undefined}
+          className={`h-9 min-w-9 rounded-lg text-sm font-medium ${n === page ? "bg-stone-900 text-white" : "hover:bg-stone-100"}`}
+          onClick={() => change(n)}>{n}</button>
+      </span>)}
+      <button type="button" className="btn btn-ghost" disabled={page >= pages} onClick={() => change(page + 1)}>Next</button>
+    </div>}
+  </nav>;
+}
+
 function CallPage({ filters, page, change }: {
   filters: Record<string, string>; page: number; change: (page: number) => void;
 }) {
@@ -94,18 +123,21 @@ function CallPage({ filters, page, change }: {
         </div>}
       </article>;
     })}
-    <div className="flex items-center gap-2">
-      <span className="mr-auto text-sm muted">{total} calls · Page {page}</span>
-      <button className="btn btn-ghost" disabled={page === 1} onClick={() => change(page-1)}>Previous</button>
-      <button className="btn btn-ghost" disabled={page*20 >= total} onClick={() => change(page+1)}>Next</button>
-    </div>
+    <CallPagination page={page} count={calls.length} total={total} change={change} />
   </>;
 }
 
 export default function CallReview({filters}: {filters: Record<string,string>}) {
-  const [page, change] = useState(1);
+  const [page, setPage] = useState(1);
+  const heading = useRef<HTMLHeadingElement>(null);
+  function change(next: number) {
+    if (next === page) return;
+    setPage(next);
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }
   return <section className="panel p-5">
-    <h2 className="font-semibold mb-4">Call review</h2>
+    <h2 ref={heading} tabIndex={-1} className="font-semibold mb-4 scroll-mt-4">Call review</h2>
     <CallPage key={page} page={page} change={change} filters={filters} />
   </section>;
 }
