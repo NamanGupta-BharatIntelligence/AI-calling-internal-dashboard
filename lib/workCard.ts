@@ -64,12 +64,14 @@ export async function renderWorkCard(f: CardFacts) {
     ctx.textAlign=align;ctx.fillStyle=color;ctx.fillText(s,x,y);
   }
   const hiring=f.role==="employer";
+  const missingWork="काम की जानकारी के लिए बात करें";
+  const missingPlace=hiring?"जगह अभी तय नहीं है":"जगह की जानकारी नहीं है";
   const skills=f.skills.map(hindi);
-  const city=[f.area,...f.locations].filter(Boolean).map(hindi).join(", ") || cardLocation(f);
-  const current=hiring?city:f.current?"अभी "+hindi(f.current)+" में":"—";
+  const city=[f.area,...f.locations].filter(Boolean).map(hindi).join(", ") || missingPlace;
+  const current=hiring?city:f.current?"अभी "+hindi(f.current)+" में":missingPlace;
   const summary=skills.slice(0,3).map(s=>s.split(" / ")[0]);
   const last=summary.pop();
-  const headline=summary.length?summary.join(", ")+" और "+last:last||"विवरण के लिए संपर्क करें";
+  const headline=summary.length?summary.join(", ")+" और "+last:last||missingWork;
   box(0,0,1080,1350,"#fff",0);box(0,0,1080,391,ink,0);
   box(64,50,48,48,gold,11);
   text("फ",88,83,38,30,ink,700,"center");text("फला",125,85,160,34,"white");
@@ -87,7 +89,7 @@ export async function renderWorkCard(f: CardFacts) {
   ctx.fill(new Path2D("M290 323 C283 315 278 309 278 303 A12 12 0 1 1 302 303 Q302 310 290 323 M290 298 a5 5 0 1 0 .1 0 M290 301 a2 2 0 1 0 .1 0"),"evenodd");
   text(current,318,317,698,27,"#c9c9e3",500);
   text(hiring?"किस काम की ज़रूरत है":"क्या काम आता है",64,449,952,23,"#646478",500);
-  const tags=skills.length?skills.slice(0,4):[hiring?"काम की जानकारी अभी उपलब्ध नहीं है":"कौशल की जानकारी अभी उपलब्ध नहीं है"];
+  const tags=skills.length?skills.slice(0,4):[missingWork];
   if(skills.length>4)tags[3]="+"+(skills.length-3);
   let size=29;
   const widths=()=>{font(size,700);return tags.map(t=>Math.ceil(ctx.measureText(t).width)+54);};
@@ -102,7 +104,7 @@ export async function renderWorkCard(f: CardFacts) {
   });
   box(64,584,468,186,"#fff6e5");box(548,584,468,186,pale);
   text(hiring?"वेतन":"वेतन की उम्मीद",96,635,403,23,"#855800",500);
-  text(cardWage(f).split(" / ")[0],96,696,403,42,dark);
+  text(f.wage && f.period ? cardWage(f).split(" / ")[0] : "बात करके तय होगा",96,696,403,42,dark);
   if(f.wage && f.period) text("प्रति "+hindi(f.period)+(f.team?" (टीम)":""),96,750,403,23,"#626175",500);
   text(hiring?"काम की जगह":"कहाँ काम करेंगे",580,635,404,23,"#626175",500);
   text(city,580,688,404,30,dark);
@@ -119,7 +121,7 @@ export async function renderWorkCard(f: CardFacts) {
     text(label,x,y,424,21,"#626175",500);
     text(value,x,y+36,424,27,dark);
   });
-  if(!fields.length) text("अतिरिक्त जानकारी उपलब्ध नहीं है",96,932,884,26,"#626175",500);
+  if(!fields.length) text("बाकी जानकारी फ़ोन पर लें",96,932,884,26,"#626175",500);
   const updated=f.updated?new Intl.DateTimeFormat("hi-IN",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(f.updated)):"—";
   text("* जानकारी "+(hiring?"नियोक्ता":"कामगार")+" ने फ़ोन पर बताई है · अपडेट: "+updated,64,1112,952,18,"#717184",400);
   box(64,1148,952,158,ink,32);
