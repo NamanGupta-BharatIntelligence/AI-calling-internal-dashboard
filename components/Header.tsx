@@ -7,6 +7,7 @@ const TABS = [
   { href: "/", label: "Insights" },
   { href: "/people", label: "People" },
   { href: "/matches", label: "Matches" },
+  { href: "/exotel", label: "Exotel analytics" },
   { href: "/leaderboard", label: "Caller leaderboard" },
 ];
 
