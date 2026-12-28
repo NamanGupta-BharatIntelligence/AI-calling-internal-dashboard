@@ -69,30 +69,25 @@ function transcriptText(l: any) {
   return v.transcript || JSON.stringify(v);
 }
 
-// Loads nothing until the person presses play. Then the whole file is downloaded first and played from memory,
-// so playback never stalls and seeking works. The browser's HTTP cache (Cache-Control: private) makes replays instant.
-function Recording({ id }: { id: string }) {
+function Recording({ id, profile }: { id: string; profile: string }) {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [src, setSrc] = useState("");
   const [err, setErr] = useState("");
-  const [notice, setNotice] = useState("");
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
 
-  useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
 
   async function load() {
-    setState("loading"); setErr(""); setNotice("");
+    setState("loading"); setErr(""); setSrc("");
     try {
-      const r = await fetch(`/api/recording?call=${encodeURIComponent(id)}`);
+      const r = await fetch(`/api/recording?call=${encodeURIComponent(id)}&profile=${encodeURIComponent(profile)}`, { method: "POST" });
       if (!r.ok) {
         const j = await r.json().catch(() => null);
         throw new Error(j?.error || `Recording could not be loaded (${r.status})`);
       }
-      if (r.headers.get("X-Recording-Cache") === "STORE_FAILED") setNotice("Playing from Sarvam, but the recording could not be saved to dashboard storage.");
-      setSrc(URL.createObjectURL(await r.blob()));
+      setSrc((await r.json()).url);
       setState("ready");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Recording could not be loaded");
@@ -103,15 +98,21 @@ function Recording({ id }: { id: string }) {
   const togglePlayback = async () => {
     const player = audio.current;
     if (!player) return;
-    if (player.paused) await player.play();
-    else player.pause();
+    if (!player.paused) { player.pause(); return; }
+    try { await player.play(); }
+    catch { setErr("Playback failed. Reload the recording to retry."); setState("error"); }
   };
 
   if (state === "idle") return <button className="btn btn-primary min-h-12 px-5 text-sm" onClick={load}><span aria-hidden="true" className="mr-2 text-base">▶</span>Play recording</button>;
   if (state === "loading") return <span className="inline-flex min-h-12 items-center gap-2 text-sm muted" role="status"><span className="animate-spin rounded-full border-2 border-stone-300 border-t-teal-700 w-4 h-4" />Loading recording…</span>;
   if (state === "error") return <div><p className="text-sm text-rose-700">{err}</p><button className="btn btn-ghost min-h-11 mt-2" onClick={load}>Try again</button></div>;
-  return <div className="space-y-2">{notice && <p className="text-xs text-amber-700" role="status">{notice}</p>}<div className="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 sm:p-4">
-    <audio ref={audio} autoPlay src={src} className="hidden" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)} />
+  return <div className="space-y-2"><div className="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 sm:p-4">
+    <audio ref={audio} onError={() => { setErr("Recording unavailable or playback expired."); setState("error"); }} autoPlay src={src} className="hidden" onPlay={event => {
+      document.querySelectorAll<HTMLAudioElement>("audio[data-profile-call]").forEach(other => {
+        if (other !== event.currentTarget) other.pause();
+      });
+      setPlaying(true);
+    }} data-profile-call={id} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)} />
     <button type="button" onClick={() => { void togglePlayback(); }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-800 text-white shadow-sm hover:bg-teal-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700" aria-label={playing ? "Pause recording" : "Play recording"}>
       {playing ? <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM15 5h4v14h-4z" /></svg> : <svg viewBox="0 0 24 24" className="h-5 w-5 translate-x-px" fill="currentColor" aria-hidden="true"><path d="M7 4.8c0-.8.9-1.3 1.6-.9l11 6.7a1.6 1.6 0 0 1 0 2.8l-11 6.7c-.7.4-1.6-.1-1.6-.9V4.8Z" /></svg>}
     </button>
@@ -160,9 +161,9 @@ export function CallCard({ l }: { l: any }) {
           {l.caller_classification.source === "summary" ? "Call summary" : "Caller"} — “{l.caller_classification.evidence}”
         </blockquote>}
       </section>}
-      {c === "connected" && <div className="mt-3">{l.interaction_id && l.recording_available !== false
-        ? <Recording id={l.id} />
-        : <span className="text-xs muted">Recording unavailable for this call</span>}</div>}
+      {(c === "connected" || l.recording_available) && <div className="mt-3">{l.recording_available && l.profile_id
+        ? <Recording id={l.id} profile={l.profile_id} />
+        : <span className="text-xs muted">{l.recording_status === "review" ? "Profile match needs review" : l.interaction_id && ["pending", "processing"].includes(l.recording_status) ? "Recording processing" : "Recording unavailable for this call"}</span>}</div>}
       {c === "connected" && <details className="mt-3"><summary className="btn btn-primary min-h-12 px-5 text-sm list-none cursor-pointer inline-flex items-center [&::-webkit-details-marker]:hidden"><svg viewBox="0 0 24 24" className="w-4 h-4 mr-2" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M7 3.75h7l4 4V20a.25.25 0 0 1-.25.25h-10.5A.25.25 0 0 1 7 20V4a.25.25 0 0 1 .25-.25Z"/><path d="M14 4v4h4M10 12h5M10 15h5M10 18h3" strokeLinecap="round" strokeLinejoin="round"/></svg>Transcript</summary><p className="text-sm text-stone-700 mt-3 whitespace-pre-wrap break-words">{transcriptText(l)}</p></details>}
       {l.interviewer_notes && <p className="text-xs text-stone-500 mt-3">Notes: {l.interviewer_notes}</p>}
     </article>
@@ -185,6 +186,10 @@ export default function ProfileDrawer({ id, onClose, request = api, tagsEnabled 
 
 function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compactDetails, onProfileChange }: { id: string; onClose: () => void; request: typeof api; tagsEnabled: boolean; matchingEnabled: boolean; compactDetails: boolean; onProfileChange?: () => void }) {
   const [state, setState] = useState<{ profile?: any; calls: any[]; total: number; hasNext: boolean; page: number; error?: string; loading: boolean }>({ calls: [], total: 0, hasNext: false, page: 1, loading: true });
+  const [audioOnly, setAudioOnly] = useState(false);
+  const linkedCalls = state.calls.filter(call => call.profile_id === id);
+  const playable = linkedCalls.filter(call => call.recording_available === true);
+  const visibleCalls = audioOnly ? playable : linkedCalls;
   const [moreBusy, setMoreBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -228,6 +233,27 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
     document.addEventListener("keydown", h);
     return () => document.removeEventListener("keydown", h);
   }, [onClose]);
+
+  // Update only recording fields of known calls. Never move a player between profiles.
+  async function refreshRecordings() {
+    setMoreBusy(true);
+    try {
+      const updates = new Map<string, { recording_available: boolean; recording_status: string }>();
+      for (let page = 1; page <= state.page; page++) {
+        const detail = await request({ action: "detail", profile_id: id, call_pagination: { page, limit: CALL_PAGE_SIZE } });
+        for (const call of detail.call_logs || []) {
+          if (call.profile_id === id) updates.set(call.id, {
+            recording_available: call.recording_available === true, recording_status: call.recording_status
+          });
+        }
+      }
+      setState(s => ({ ...s, error: undefined, calls: s.calls.map(call => ({
+        ...call, ...(updates.get(call.id) ?? { recording_available: false })
+      })) }));
+    } catch {
+      setState(s => ({ ...s, error: "Could not refresh recordings. Reopen the profile to retry." }));
+    } finally { setMoreBusy(false); }
+  }
 
   const loadMoreCalls = async () => {
     if (moreBusy || !state.hasNext) return;
@@ -309,7 +335,12 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
             </details> : profileDetails}
             <section>
               <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-sm">Call history</h3><span className="text-xs muted">{nf(state.total)} calls</span></div>
-              <div className="space-y-3">{state.calls.length ? state.calls.map((l) => <CallCard key={l.id} l={l} />) : <p className="text-sm muted">No calls linked to this profile.</p>}</div>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <button type="button" className="btn btn-ghost min-h-11" aria-pressed={!audioOnly} onClick={() => setAudioOnly(false)}>All calls</button>
+                <button type="button" className={audioOnly ? "btn btn-primary min-h-11" : "btn btn-ghost min-h-11"} aria-pressed={audioOnly} onClick={() => setAudioOnly(true)}>Recordings ({playable.length}{state.hasNext ? " loaded" : ""})</button>
+                <button type="button" className="btn btn-ghost min-h-11 ml-auto" disabled={moreBusy} onClick={() => void refreshRecordings()}>Refresh recordings</button>
+              </div>
+              <div className="space-y-3">{visibleCalls.length ? visibleCalls.map(l => <CallCard key={l.id} l={l} />) : <p className="text-sm muted">{audioOnly ? "No recordings ready among the loaded calls." : "No calls linked to this profile."}</p>}</div>
               {state.hasNext && <button className="btn btn-ghost mt-4 w-full min-h-11" disabled={moreBusy} onClick={() => { void loadMoreCalls(); }}>{moreBusy ? "Loading calls…" : `Load ${Math.min(CALL_PAGE_SIZE, state.total - state.calls.length)} more calls · ${nf(state.total - state.calls.length)} remaining`}</button>}
             </section>
           </>)}
