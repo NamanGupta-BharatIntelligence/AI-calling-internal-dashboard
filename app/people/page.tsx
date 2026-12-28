@@ -130,7 +130,9 @@ export default function PeoplePage() {
   const totalPages = Math.max(1, pg?.total_pages || 1);
   const pending = FILTER_FIELDS.some((key) => (key === "search" ? draft.search.trim() : draft[key]) !== filters[key]);
   const filterForm = useAutoApplyFilters(draft, pending, draft.search.trim() !== filters.search ? 300 : 0);
-  const hasFilters = FILTER_FIELDS.some((key) => draft[key] !== EMPTY[key] || filters[key] !== EMPTY[key]);
+  const hasFilters = FILTER_FIELDS.some((key) => key === "skill"
+    ? draft.skill.length || filters.skill.length
+    : draft[key] !== EMPTY[key] || filters[key] !== EMPTY[key]);
   const appliedLabels = [
     dateFilterLabel(filters),
     ...([
@@ -145,7 +147,7 @@ export default function PeoplePage() {
       ["Willing to relocate", pretty(filters.willing_to_relocate)],
       ["Relocation boundary", filters.relocation_boundary === "anywhere_in_state" ? "Within state" : pretty(filters.relocation_boundary)],
       ["Preferred work", filters.preferred_work_exact],
-      ["Skills", filters.skill],
+      ["Skills", filters.skill.join(", ")],
       ["Age", { adult: "18+", minor: "Under 18", unknown: "Not recorded" }[filters.age_group]],
       ["Wage from", filters.daily_wage_min && `₹${nf(filters.daily_wage_min)}`],
       ["Wage to", filters.daily_wage_max && `₹${nf(filters.daily_wage_max)}`],
