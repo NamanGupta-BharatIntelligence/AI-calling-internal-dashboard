@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import WorkCards from "@/components/WorkCards";
+import MatchAnalysis from "./MatchAnalysis";
 import TopOneBatch from "@/components/TopOneBatch";
 import CampaignExport, { FirstMatchExport } from "@/components/CampaignExport";
 import { hindi } from "@/lib/workHindi";
@@ -15,9 +16,10 @@ import type { api } from "@/lib/api";
 type Role = "employee" | "employer";
 type Terms = { skills: string[]; locations: string[]; wage: number | null; period: string | null;
   minimum?: number; maximum?: number; team?: boolean; details?: Record<string, string> };
-type Person = {
+export type Person = {
   profile_id: string; name: string | null; phone_suffix: string; caller_type: Role;
   terms: Terms | null;
+  eligible?: boolean; match_percent?: number;
   options?: Terms[]; calls_reviewed?: number; reason?: string; strength?: string;
   checks?: Record<"skills" | "locations" | "wage", boolean | null>;
 };
@@ -237,9 +239,12 @@ function Profiles({ rows, origin, choices, search, setSearch, open }: {
   const query = search.trim().toLowerCase();
   const visible = rows.filter(p => (!only || selected.has(p.profile_id)) && filters.every(k => matches(p, k)) &&
     (!query || [p.name, p.phone_suffix, ...(p.options || []).flatMap(t => [...t.skills, ...t.locations])].join(" ").toLowerCase().includes(query)));
-  const hasMatch = (p: Person) => fields.some(k => p.checks?.[k] === true);
-  const top = origin ? visible.filter(p => p.checks?.skills && p.checks.locations !== false && p.checks.wage !== false).slice(0, 3) : [];
-  const ordered = top.length ? [...top, ...visible.filter(p => !top.includes(p))] : visible;
+  // Preserve the backend's ranking for ties and leave the directory in its original order.
+  const ordered = origin ? visible.sort((a, b) =>
+    Number(b.eligible === true) - Number(a.eligible === true) ||
+    (b.match_percent ?? -1) - (a.match_percent ?? -1)
+  ) : visible;
+  const top = origin ? ordered.slice(0, 3).filter(p => p.eligible === true) : [];
   const reset = () => { setOnly(false); setFilters([]); setSearch(""); };
   const selectedPeople = rows.filter(p => selected.has(p.profile_id));
   const clear = () => { setOnly(false); setSelected(new Set()); };
@@ -274,8 +279,9 @@ function Profiles({ rows, origin, choices, search, setSearch, open }: {
         setSelected(next);
         if (!next.size) setOnly(false);
       }}/>}
-    {origin && fields.some(k => value(origin, k)) && rows.length > 0 && !rows.some(hasMatch) &&
-      <p className="text-sm muted">No confirmed overlap yet. Profiles are available for manual review.</p>}
+    {origin && visible.length > 0 &&
+      <p className="text-sm muted">Best matches first. Recommendations require 80% or more and compatible requirements.
+        {!top.length && " No visible profiles qualify. You can still review them manually."}</p>}
     {!ordered.length ? <div className="panel p-6 text-center text-sm">No profiles found. {rows.length > 0 && <button onClick={reset} className="underline text-teal-800">Reset filters</button>}</div> :
       <div className="panel overflow-hidden divide-y divide-stone-100">
         {ordered.map((p, i) => {
@@ -293,6 +299,7 @@ function Profiles({ rows, origin, choices, search, setSearch, open }: {
                 }}/>
               <button className="flex items-center min-w-0 flex-1 gap-3 py-3 text-left text-sm" onClick={() => open(p)}>
                 {i < top.length && <span className="text-teal-800 font-semibold">#{i + 1}</span>}
+                {origin && p.match_percent != null && <span className="text-xs">{p.match_percent}%{!p.eligible && " · Review only"}</span>}
                 <span className="flex flex-1 min-w-0 gap-2 flex-wrap items-center justify-between">
                   {identity(p)}
                   <span className="flex flex-wrap gap-1 min-w-0">
@@ -317,17 +324,17 @@ export default function Matches() {
   const [directorySearch, setDirectorySearch] = useState("");
   const [drawer, setDrawer] = useState<string | null>(null);
   const [version, refresh] = useState(0);
-  const [result, setResult] = useState<{ key: string; owner?: string; rows: Person[]; error?: string }>();
+  const [result, setResult] = useState<{ key: string; owner?: string; rows: Person[]; error?: string; snapshot?: string }>();
   const close = useCallback(() => setDrawer(null), []);
   const id = origin?.profile_id;
   const key = (id || "directory") + version;
   useEffect(() => {
     let active = true;
-    inboundApi<{data: Person[]; origin?: Person}>({ action: "work_matches", profile_id: id })
-      .then(({ data, origin: latest }) => {
+    inboundApi<{data: Person[]; origin?: Person; snapshot?: string}>({ action: "work_matches", profile_id: id })
+      .then(({ data, origin: latest, snapshot }) => {
         if (!active) return;
         if (latest && latest.profile_id === id) setOrigin(latest);
-        setResult({ key, owner: id, rows: data });
+        setResult({ key, owner: id, rows: data, snapshot });
       })
       .catch(e => { if (active) setResult({ key, owner: id, rows: [], error: e.message }); });
     return () => { active = false; };
@@ -339,6 +346,8 @@ export default function Matches() {
   const opposite = role === "employee" ? "Employers" : "Employees";
   return <div className="space-y-5">
     <h1 className="text-2xl font-semibold">Matches</h1>
+    {visibleResult?.snapshot && <p className="text-sm muted">Matches updated {new Date(visibleResult.snapshot).toLocaleString()}</p>}
+    {!origin && rows.length > 0 && <MatchAnalysis rows={rows} snapshot={visibleResult?.snapshot} />}
     {origin ? <>
       <button className="text-teal-700 text-sm font-medium" onClick={() => setOrigin(null)}>← Back to {labels[role]}</button>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
