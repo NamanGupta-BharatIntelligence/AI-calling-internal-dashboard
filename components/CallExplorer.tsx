@@ -38,7 +38,7 @@ const TREND_OUTCOMES = [
   { key: "other", label: "Other", color: "#a8a29e" },
 ] as const;
 type TrendPeriod = { period: string; calls: number } & Record<(typeof TREND_OUTCOMES)[number]["key"], number>;
-type TrendReport = { cadence: "day" | "week" | "month"; periods: TrendPeriod[] };
+export type TrendReport = { undated: number; cadence: "day" | "week" | "month"; periods: TrendPeriod[] };
 const TREND_LABELS = { day: "Daily", week: "Weekly", month: "Monthly" };
 const SHORT_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
 const FULL_DATE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
@@ -67,7 +67,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
   const [filters, setFilters] = useState(INITIAL);
   const [view, setView] = useState<View>("calls");
   const [viewOnApply, setViewOnApply] = useState<"calls" | "forms" | null>(null);
-  const [summary, setSummary] = useState<{ data: CallSummary; filters: Filters } | null>(null);
+  const [summary, setSummary] = useState<{ data: CallSummary & Partial<TrendReport>; filters: Filters } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [dateError, setDateError] = useState("");
@@ -75,6 +75,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
   const inbound = direction === "inbound";
   const showingForms = view === "forms";
   const report = summary?.data;
+  const includeTrends = view === "trends";
   const totalsUpdating = !showingForms && summary?.filters !== filters && !error;
   const formFilters = useMemo(() => filters.ad.mode === "unmatched" ? { ...filters, ad: ALL } : filters, [filters]);
 
@@ -88,11 +89,11 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
   useEffect(() => {
     if (showingForms) return;
     let active = true;
-    inboundApi<CallSummary>({ action: "calls_summary", ...payload(direction, filters) })
-      .then((data) => { if (active) { setSummary({ data, filters }); setError(""); } })
+    inboundApi<CallSummary>({ action: "calls_summary", include_trends: includeTrends, ...payload(direction, filters) })
+      .then((data) => { if (active) { if (includeTrends && !("periods" in data)) throw new Error("Trend metrics require the updated dashboard API."); setSummary({ data, filters }); setError(""); } })
       .catch((error) => { if (active) setError(errorText(error)); });
     return () => { active = false; };
-  }, [direction, filters, refresh, showingForms]);
+  }, [direction, filters, refresh, showingForms, includeTrends]);
 
   const updateDraft = (update: Partial<Filters>) => setDraft((current) => ({ ...current, ...update }));
 
@@ -222,7 +223,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
 
     {view === "calls" && report && <div className={inbound ? "grid gap-4 xl:grid-cols-[minmax(230px,0.65fr)_minmax(0,1.35fr)]" : ""}>
       {inbound && <section className="panel overflow-hidden">
-        <h2 className="font-semibold px-5 pt-5 pb-3">Business numbers</h2>
+        <h2 className="font-semibold px-5 pt-5 pb-3">Business numbers · before line, campaign, status and ad filters</h2>
         <div className="max-h-72 overflow-y-auto">
           <table className="tbl w-full text-left"><thead><tr><th>Number</th><th className="num">Calls</th><th className="num">People</th></tr></thead>
             <tbody>{report.numbers.map((row) => {
@@ -240,7 +241,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
       </section>}
       <section className="panel overflow-hidden">
         <div className="flex flex-wrap justify-between items-center gap-2 px-5 pt-5 pb-3">
-          <h2 className="font-semibold">Sarvam campaigns</h2>
+          <h2 className="font-semibold">Sarvam campaigns · before campaign and ad filters</h2>
           {filters.campaign.mode !== "all" && <button type="button" className="btn btn-ghost" onClick={() => updateDraft({ campaign: ALL })}>Clear campaign filter</button>}
         </div>
         <div className="max-h-80 overflow-auto">
@@ -273,7 +274,7 @@ export default function CallExplorer({ direction }: { direction: Direction }) {
         {view === "ads" && <p className="text-xs muted">Calls are matched to the person’s latest form before the call.</p>}
       </div>}
       {view === "trends"
-        ? <OutboundTrends key={JSON.stringify(filters)} filters={filters} refresh={refresh} />
+        ? (totals && !error ? <CallTrends direction="outbound" report={report?.periods ? report as CallSummary & TrendReport : null} /> : null)
         : <Results key={JSON.stringify([direction, view, applied])} direction={direction} filters={applied} view={view}
           refresh={refresh} onCall={setSelectedCall} onAd={chooseAd} draftAnswer={draft.answer}
           onSelectAnswer={(answer) => updateDraft({ answer })} />}
@@ -377,17 +378,8 @@ function Results({ direction, filters, view, refresh, onCall, onAd, draftAnswer 
   </>;
 }
 
-function OutboundTrends({ filters, refresh }: { filters: Filters; refresh: number }) {
-  const [report, setReport] = useState<TrendReport | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    inboundApi<TrendReport>({ action: "calls_trends", ...payload("outbound", filters) })
-      .then((data) => { if (active) { setReport(data); setError(""); } })
-      .catch((error) => { if (active) setError(errorText(error)); });
-    return () => { active = false; };
-  }, [filters, refresh]);
-
+export function CallTrends({ direction, report }: { direction: Direction; report: TrendReport | null }) {
+  const inbound = direction === "inbound";
   const chart = useMemo<ChartConfiguration<"bar"> | null>(() => {
     if (!report?.periods.length) return null;
     const formatter = report.cadence === "month" ? MONTH_DATE : SHORT_DATE;
@@ -410,19 +402,22 @@ function OutboundTrends({ filters, refresh }: { filters: Filters; refresh: numbe
     };
   }, [report]);
 
-  if (error) return <p role="alert" className="p-5 text-sm text-rose-700">{error}</p>;
   if (!report) return <p role="status" className="p-5 text-sm muted">Loading trends…</p>;
-  if (!chart) return <p className="p-5 text-sm muted">No outbound calls for this selection.</p>;
+  if (!chart) return <p className="p-5 text-sm muted">{report.undated ? "No dated calls for this selection." : "No calls for this selection."}</p>;
   const showOther = report.periods.some((period) => period.other > 0);
   return <>
     <section className="p-5 sm:p-6">
-      <h2 className="mb-4 font-semibold">{TREND_LABELS[report.cadence]} outbound attempts (IST)</h2>
+      <h2 className="font-semibold">{TREND_LABELS[report.cadence]} {inbound ? "inbound calls" : "outbound attempts"} (IST)</h2>
+      <p className="mt-1 mb-4 text-xs muted">Each call counts once, including repeat attempts. Duplicates are excluded.
+        {report.cadence !== "day" && " First and last periods may be partial."}
+        {report.undated > 0 && ` ${nf(report.undated)} undated calls are included in totals only.`}
+      </p>
       <div className="[&_.chartbox]:h-72"><ChartCanvas config={chart} /></div>
     </section>
     <details className="border-t border-stone-200">
       <summary className="cursor-pointer p-5 text-sm font-semibold">Period breakdown</summary>
       <div className="overflow-x-auto"><table className="tbl w-full min-w-[620px] text-left">
-        <thead><tr><th>{report.cadence === "week" ? "Week of" : "Period"}</th><th className="num">Attempts</th><th className="num">Connected</th><th className="num">Connected %</th><th className="num">No answer</th><th className="num">Busy</th><th className="num">Failed</th>{showOther && <th className="num">Other</th>}</tr></thead>
+        <thead><tr><th>{report.cadence === "week" ? "Week of" : "Period"}</th><th className="num">{inbound ? "Calls" : "Attempts"}</th><th className="num">Connected</th><th className="num">Connected %</th><th className="num">No answer</th><th className="num">Busy</th><th className="num">Failed</th>{showOther && <th className="num">Other</th>}</tr></thead>
         <tbody>{report.periods.map((period) => <tr key={period.period}>
           <td>{(report.cadence === "month" ? MONTH_DATE : FULL_DATE).format(new Date(period.period))}</td>
           <td className="num">{nf(period.calls)}</td><td className="num">{nf(period.connected)}</td>

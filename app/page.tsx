@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { ChartConfiguration } from "chart.js";
+import { useEffect, useState } from "react";
 import CallerTypeSelect, { type CallerType } from "@/components/CallerTypeSelect";
-import ChartCanvas from "@/components/ChartCanvas";
-import CallExplorer, { RecentInboundCalls } from "@/components/CallExplorer";
+import CallExplorer, { RecentInboundCalls, CallTrends, type TrendReport } from "@/components/CallExplorer";
 import DateRangeFilter, { type DateRange } from "@/components/DateRangeFilter";
 import FilterStatus, { dateFilterLabel, submitFiltersOnEnter, useAutoApplyFilters } from "@/components/FilterStatus";
 import GenderSelect, { type Gender } from "@/components/GenderSelect";
 import { dur, nf, pct, pretty } from "@/lib/format";
-import { inboundApi, type InboundOverview } from "@/lib/inbound";
+import { inboundApi } from "@/lib/inbound";
+
+type InboundTrends = TrendReport & {
+  totals: { calls: number; people: number; connected: number; repeat_callers: number; talk_seconds: number; most_calls: number | null };
+  by_hour: { hour: number; calls: number }[];
+};
 
 const minutes = (seconds: number) => (Number(seconds) / 60).toFixed(1);
 
@@ -29,7 +32,7 @@ export default function InsightsPage() {
 function InboundActivity({ view }: { view: "trends" | "recent" }) {
   const [draft, setDraft] = useState<DateRange & { caller_type: CallerType; gender: Gender }>({ start: "", end: "", caller_type: "", gender: "" });
   const [range, setRange] = useState(draft);
-  const [data, setData] = useState<InboundOverview | null>(null);
+  const [data, setData] = useState<InboundTrends | null>(null);
   const [error, setError] = useState("");
   const [dateError, setDateError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -37,27 +40,11 @@ function InboundActivity({ view }: { view: "trends" | "recent" }) {
   useEffect(() => {
     if (view !== "trends") return;
     let active = true;
-    inboundApi<InboundOverview>({ action: "overview", filters: range })
-      .then((j) => { if (active) { setData(j); setError(""); setLoading(false); } })
+    inboundApi<InboundTrends>({ action: "calls_trends", direction: "inbound", filters: range })
+      .then((j) => { if (active) { if (!j.totals) throw new Error("Trend metrics require the updated dashboard API."); setData(j); setError(""); setLoading(false); } })
       .catch((e) => { if (active) { setData(null); setError(e.message); setLoading(false); } });
     return () => { active = false; };
   }, [range, view]);
-  const chart = useMemo(() => {
-    if (!data) return null;
-    const daily: ChartConfiguration = {
-      type: "bar",
-      data: { labels: data.by_day.map((d) => d.day.slice(5)), datasets: [
-        { label: "Calls", data: data.by_day.map((d) => d.calls), backgroundColor: "#d6d3d1" },
-        { label: "Connected", data: data.by_day.map((d) => d.connected), backgroundColor: "#0f766e" },
-      ] },
-      options: {
-        maintainAspectRatio: false,
-        plugins: { legend: { position: "bottom", labels: { color: "#000" } } },
-        scales: { x: { grid: { display: false }, ticks: { color: "#000" } }, y: { beginAtZero: true, ticks: { color: "#000" } } },
-      },
-    };
-    return daily;
-  }, [data]);
   const apply = () => {
     if (draft.start && draft.end && draft.end < draft.start) { setDateError("End date must be on or after start date."); return; }
     setDateError("");
@@ -73,7 +60,7 @@ function InboundActivity({ view }: { view: "trends" | "recent" }) {
   return <div className="space-y-8">
     <section className="space-y-4">
       <div className="max-w-2xl">
-        <p className="label text-teal-700 uppercase tracking-[0.14em]">Inbound agent · all versions</p>
+        <p className="label text-teal-700 uppercase tracking-[0.14em]">Inbound · all agents</p>
         <h1 className="text-2xl font-semibold tracking-tight mt-2">{view === "recent" ? "Most recent calls" : "Inbound trends"}</h1>
       </div>
       <form ref={filterForm} className="panel space-y-4 p-4" onKeyDown={submitFiltersOnEnter} onSubmit={(event) => { event.preventDefault(); apply(); }}>
@@ -105,14 +92,14 @@ function InboundActivity({ view }: { view: "trends" | "recent" }) {
     {error && <div className="panel p-4 text-sm text-rose-700">{error}</div>}
     {view === "recent" ? <section className="panel overflow-hidden">
       <RecentInboundCalls key={JSON.stringify(range)} range={range} />
-    </section> : loading ? <div className="panel p-12 text-center text-sm muted">Loading insights…</div> : data && t && chart ? <>
+    </section> : loading ? <div className="panel p-12 text-center text-sm muted">Loading insights…</div> : data && t ? <>
       <section className="relative overflow-hidden rounded-2xl border border-teal-100 bg-white p-7 sm:p-9">
         <div className="absolute right-0 top-0 h-full w-1/3 bg-gradient-to-l from-teal-50/80 to-transparent pointer-events-none" />
         <div className="relative">
           <div className="flex flex-wrap justify-between gap-6 items-start"><div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-teal-700">Inbound activity</p>
             <div className="flex items-baseline gap-3 mt-3"><span className="text-5xl sm:text-6xl font-bold text-black tracking-tight tnum leading-none">{nf(t.calls)}</span><span className="text-lg text-stone-500">calls</span></div>
-            <p className="text-sm text-stone-600 mt-4">From <span className="font-bold text-black">{nf(t.people)} people</span> across this agent&apos;s versions.</p>
+            <p className="text-sm text-stone-600 mt-4"><span className="font-bold text-black">{nf(t.people)} linked profiles</span>. Call totals also include calls without a profile.</p>
           </div><div className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800">{range.start || range.end ? "Selected dates · IST" : "All time · IST"}</div></div>
         </div>
       </section>
@@ -124,12 +111,12 @@ function InboundActivity({ view }: { view: "trends" | "recent" }) {
       </section>
 
       <section className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)] gap-4">
-        <div className="panel p-6"><div className="mb-4"><h2 className="font-semibold text-base">Daily calls</h2></div><div className="[&_.chartbox]:h-72"><ChartCanvas config={chart} /></div></div>
+        <div className="panel min-w-0 overflow-hidden"><CallTrends direction="inbound" report={data} /></div>
         <div className="panel p-6 flex flex-col"><h2 className="font-semibold text-base">Calling patterns</h2>
           <div className="mt-6 divide-y divide-stone-100 flex-1">
             <div className="pb-5"><p className="label uppercase tracking-wider">Busiest hour</p><p className="text-2xl font-bold text-black tnum mt-2">{busiest ? `${String(busiest.hour).padStart(2, "0")}:00` : "—"} <span className="text-sm font-normal muted">IST</span></p><p className="text-xs muted mt-1">{busiest ? `${nf(busiest.calls)} calls` : "No calls yet"}</p></div>
             <div className="py-5"><p className="label uppercase tracking-wider">Connected</p><p className="text-2xl font-bold text-black tnum mt-2">{pct(t.connected, t.calls)}%</p><p className="text-xs muted mt-1">{nf(t.connected)} of {nf(t.calls)} inbound calls</p></div>
-            <div className="pt-5"><p className="label uppercase tracking-wider">Most frequent caller</p><p className="text-2xl font-bold text-black tnum mt-2">{data.leaders.calls[0] ? nf(data.leaders.calls[0].calls) : "—"} <span className="text-sm font-normal muted">calls</span></p><p className="text-xs muted mt-1">From one person in this period</p></div>
+            <div className="pt-5"><p className="label uppercase tracking-wider">Most frequent caller</p><p className="text-2xl font-bold text-black tnum mt-2">{t.most_calls ? nf(t.most_calls) : "—"} <span className="text-sm font-normal muted">calls</span></p><p className="text-xs muted mt-1">From one person in this period</p></div>
           </div>
         </div>
       </section>
