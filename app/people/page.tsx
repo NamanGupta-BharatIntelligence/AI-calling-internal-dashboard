@@ -236,6 +236,6 @@ export default function PeoplePage() {
         <Pagination page={page} totalPages={totalPages} onChange={(next) => { setLoading(true); setPage(next); }} />
       </div>
     </section>
-    <ProfileDrawer id={selected} onClose={closeDrawer} request={request} tagsEnabled matchingEnabled compactDetails onProfileChange={() => setTick((t) => t + 1)} />
+    <ProfileDrawer id={selected} onClose={closeDrawer} request={request} historyFilters tagsEnabled matchingEnabled compactDetails onProfileChange={() => setTick((t) => t + 1)} />
   </div>;
 }

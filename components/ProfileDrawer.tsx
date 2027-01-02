@@ -228,14 +228,18 @@ function TagEditor({ profileId, tags, request, onChange }: { profileId: string; 
 }
 
 // Unmounted entirely when closed; keyed by id so each profile starts from a clean state.
-export default function ProfileDrawer({ id, onClose, request = api, tagsEnabled = false, matchingEnabled = false, compactDetails = false, onProfileChange }: { id: string | null; onClose: () => void; request?: typeof api; tagsEnabled?: boolean; matchingEnabled?: boolean; compactDetails?: boolean; onProfileChange?: () => void }) {
-  return id ? <DrawerBody key={id} id={id} onClose={onClose} request={request} tagsEnabled={tagsEnabled} matchingEnabled={matchingEnabled} compactDetails={compactDetails} onProfileChange={onProfileChange} /> : null;
+export default function ProfileDrawer({ id, onClose, request = api, historyFilters = false, tagsEnabled = false, matchingEnabled = false, compactDetails = false, onProfileChange }: { id: string | null; onClose: () => void; request?: typeof api; historyFilters?: boolean; tagsEnabled?: boolean; matchingEnabled?: boolean; compactDetails?: boolean; onProfileChange?: () => void }) {
+  return id ? <DrawerBody key={id} id={id} onClose={onClose} request={request} historyFilters={historyFilters} tagsEnabled={tagsEnabled} matchingEnabled={matchingEnabled} compactDetails={compactDetails} onProfileChange={onProfileChange} /> : null;
 }
 
-function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compactDetails, onProfileChange }: { id: string; onClose: () => void; request: typeof api; tagsEnabled: boolean; matchingEnabled: boolean; compactDetails: boolean; onProfileChange?: () => void }) {
+function DrawerBody({ id, onClose, request, historyFilters, tagsEnabled, matchingEnabled, compactDetails, onProfileChange }: { id: string; onClose: () => void; request: typeof api; historyFilters: boolean; tagsEnabled: boolean; matchingEnabled: boolean; compactDetails: boolean; onProfileChange?: () => void }) {
   const [state, setState] = useState<{ profile?: any; calls: any[]; total: number; hasNext: boolean; page: number; error?: string; loading: boolean }>({ calls: [], total: 0, hasNext: false, page: 1, loading: true });
   const [audioOnly, setAudioOnly] = useState(false);
-  const linkedCalls = state.calls.filter(call => call.profile_id === id);
+  const recordingsOnly = historyFilters && audioOnly;
+  const [direction, setDirection] = useState("all");
+  const [refresh, setRefresh] = useState(0);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const linkedCalls = state.calls.filter(call => call.profile_id === id && (direction === "all" || call.direction === direction));
   const playable = linkedCalls.filter(call => call.recording_available === true);
   const visibleCalls = audioOnly ? playable : linkedCalls;
   const [moreBusy, setMoreBusy] = useState(false);
@@ -271,10 +275,30 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
   };
 
   useEffect(() => {
-    request({ action: "detail", profile_id: id, call_pagination: { page: 1, limit: CALL_PAGE_SIZE } })
-      .then((j) => setState({ profile: j.profile, calls: j.call_logs || [], total: j.call_pagination.total_records, hasNext: j.call_pagination.has_next_page, page: 1, loading: false }))
-      .catch((e) => setState({ calls: [], total: 0, hasNext: false, page: 1, loading: false, error: e.message }));
-  }, [id, request]);
+    let active = true;
+    const history = historyFilters ? { direction, recordings_only: recordingsOnly } : undefined;
+    request({ action: "detail", profile_id: id, history, call_pagination: { page: 1, limit: CALL_PAGE_SIZE } })
+      .then((j) => {
+        if (!active) return;
+        if (historyFilters && !j.call_pagination.history_filters) throw new Error("Call directions require the updated dashboard API.");
+        setState(s => ({ profile: s.profile ?? j.profile, calls: j.call_logs || [], total: j.call_pagination.total_records, hasNext: j.call_pagination.has_next_page, page: 1, loading: false }));
+      })
+      .catch((e) => { if (active) setState(s => ({ ...s, calls: [], total: 0, hasNext: false, page: 1, loading: false, error: e.message })); })
+      .finally(() => { if (active) setHistoryBusy(false); });
+    return () => { active = false; };
+  }, [id, request, historyFilters, direction, recordingsOnly, refresh]);
+
+  function filterHistory(next: string, recordings: boolean) {
+    if (historyBusy || moreBusy) return;
+    if (!historyFilters && recordings !== audioOnly) {
+      setAudioOnly(recordings);
+      return;
+    }
+    setHistoryBusy(true);
+    setDirection(next);
+    setAudioOnly(recordings);
+    setRefresh(value => value + 1);
+  }
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -282,34 +306,13 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
     return () => document.removeEventListener("keydown", h);
   }, [onClose]);
 
-  // Update only recording fields of known calls. Never move a player between profiles.
-  async function refreshRecordings() {
-    setMoreBusy(true);
-    try {
-      const updates = new Map<string, { recording_available: boolean; recording_status: string }>();
-      for (let page = 1; page <= state.page; page++) {
-        const detail = await request({ action: "detail", profile_id: id, call_pagination: { page, limit: CALL_PAGE_SIZE } });
-        for (const call of detail.call_logs || []) {
-          if (call.profile_id === id) updates.set(call.id, {
-            recording_available: call.recording_available === true, recording_status: call.recording_status
-          });
-        }
-      }
-      setState(s => ({ ...s, error: undefined, calls: s.calls.map(call => ({
-        ...call, ...(updates.get(call.id) ?? { recording_available: false })
-      })) }));
-    } catch {
-      setState(s => ({ ...s, error: "Could not refresh recordings. Reopen the profile to retry." }));
-    } finally { setMoreBusy(false); }
-  }
-
   const loadMoreCalls = async () => {
     if (moreBusy || !state.hasNext) return;
     setMoreBusy(true);
     try {
       const page = state.page + 1;
-      const m = await request({ action: "detail", profile_id: id, call_pagination: { page, limit: CALL_PAGE_SIZE } });
-      setState((s) => ({ ...s, calls: [...s.calls, ...(m.call_logs || [])], total: m.call_pagination.total_records, hasNext: m.call_pagination.has_next_page, page }));
+      const m = await request({ action: "detail", profile_id: id, history: historyFilters ? { direction, recordings_only: recordingsOnly } : undefined, call_pagination: { page, limit: CALL_PAGE_SIZE } });
+      setState((s) => ({ ...s, error: undefined, calls: [...s.calls, ...(m.call_logs || [])], total: m.call_pagination.total_records, hasNext: m.call_pagination.has_next_page, page }));
     } catch (e: any) { setState((s) => ({ ...s, error: e.message })); }
     setMoreBusy(false);
   };
@@ -361,9 +364,9 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
           {p && (<>
             <section className="grid grid-cols-2 md:grid-cols-5 gap-3">
               <div className="detail-cell"><div className="label">Best call so far</div><div className="mt-2"><span className={`chip ${seg.cls}`}>{seg.label}</span></div></div>
-              <div className="detail-cell"><div className="label">Calls</div><div className="text-sm font-semibold mt-1">{nf(cs.connected)} connected / {nf(cs.calls)}</div></div>
+              <div className="detail-cell"><div className="label">Inbound calls</div><div className="text-sm font-semibold mt-1">{nf(cs.connected)} connected / {nf(cs.calls)}</div></div>
               <div className="detail-cell"><div className="label">Callbacks</div><div className="text-sm font-semibold mt-1">{nf(cs.callbacks)}</div></div>
-              <div className="detail-cell"><div className="label">Best call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
+              <div className="detail-cell"><div className="label">Best inbound call</div><div className="text-sm font-semibold mt-1">{dur(cs.best_duration)}</div></div>
               <div className="detail-cell"><div className="label">Consent to contact</div><div className="text-sm font-semibold mt-1">{p.consent_to_contact || "—"}</div></div>
             </section>
             {(matchingEnabled || compactDetails) && <WorkCards key={id} profileId={id}/>}
@@ -385,14 +388,21 @@ function DrawerBody({ id, onClose, request, tagsEnabled, matchingEnabled, compac
               </div>
             </details> : profileDetails}
             <section>
-              <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-sm">Call history</h3><span className="text-xs muted">{nf(state.total)} calls</span></div>
+              <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-sm">Call history</h3><span className="text-xs muted">{historyBusy ? "Loading..." : <>{nf(state.total)} {historyFilters && audioOnly ? "recordings" : "calls"}</>}</span></div>
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <button type="button" className="btn btn-ghost min-h-11" aria-pressed={!audioOnly} onClick={() => setAudioOnly(false)}>All calls</button>
-                <button type="button" className={audioOnly ? "btn btn-primary min-h-11" : "btn btn-ghost min-h-11"} aria-pressed={audioOnly} onClick={() => setAudioOnly(true)}>Recordings ({playable.length}{state.hasNext ? " loaded" : ""})</button>
-                <button type="button" className="btn btn-ghost min-h-11 ml-auto" disabled={moreBusy} onClick={() => void refreshRecordings()}>Refresh recordings</button>
+                {historyFilters && <select className="field min-h-11" aria-label="Call direction" value={direction} disabled={historyBusy || moreBusy} onChange={e => filterHistory(e.target.value, audioOnly)}>
+                  <option value="all">Both directions</option>
+                  <option value="inbound">Inbound · They called us</option>
+                  <option value="outbound">Outbound · We called them</option>
+                </select>}
+                {[false, true].map(only => <button key={String(only)} type="button" className={audioOnly === only ? "btn btn-primary min-h-11" : "btn btn-ghost min-h-11"}
+                  disabled={historyBusy || moreBusy} aria-pressed={audioOnly === only} onClick={() => { if (only !== audioOnly) filterHistory(direction, only); }}>
+                  {only ? "Recordings" : "All calls"}
+                </button>)}
+                <button type="button" className="btn btn-ghost min-h-11 ml-auto" disabled={historyBusy || moreBusy} onClick={() => filterHistory(direction, audioOnly)}>Refresh recordings</button>
               </div>
-              <div className="space-y-3">{visibleCalls.length ? visibleCalls.map(l => <CallCard key={l.id} l={l} />) : <p className="text-sm muted">{audioOnly ? "No recordings ready among the loaded calls." : "No calls linked to this profile."}</p>}</div>
-              {state.hasNext && <button className="btn btn-ghost mt-4 w-full min-h-11" disabled={moreBusy} onClick={() => { void loadMoreCalls(); }}>{moreBusy ? "Loading calls…" : `Load ${Math.min(CALL_PAGE_SIZE, state.total - state.calls.length)} more calls · ${nf(state.total - state.calls.length)} remaining`}</button>}
+              <div className="space-y-3">{historyBusy ? null : visibleCalls.length ? visibleCalls.map(l => <CallCard key={l.id} l={l} />) : <p className="text-sm muted">{audioOnly ? (historyFilters ? "No recordings available for this selection." : "No recordings among the loaded calls.") : "No calls for this selection."}</p>}</div>
+              {!historyBusy && state.hasNext && <button className="btn btn-ghost mt-4 w-full min-h-11" disabled={moreBusy} onClick={() => { void loadMoreCalls(); }}>{moreBusy ? "Loading calls…" : `Load ${Math.min(CALL_PAGE_SIZE, state.total - state.calls.length)} more calls · ${nf(state.total - state.calls.length)} remaining`}</button>}
             </section>
           </>)}
         </div>
